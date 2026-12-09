@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <title>OneNote Viewer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" id="tc" content="#ffffff">
 <style>
 :root{--bg:#f6f4ef;--fg:#1d2327;--mut:#6b7378;--card:#fff;--line:#d9d5ca;--acc:#7a3b8f}
-body.dark{--bg:#14171a;--fg:#e4e6e8;--mut:#9aa1a6;--card:#1d2226;--line:#2f363b;--acc:#c28ad6}
+html.dark{--bg:#0f1214;--fg:#e6e8ea;--mut:#8f979d;--card:#181c20;--line:#2a3036;--acc:#c995dc;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;background:#f6f4ef;background:var(--bg);color:#1d2327;color:var(--fg);font:16px/1.5 Georgia,"Times New Roman",serif}
 header{position:fixed;top:0;left:0;right:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;align-items:center}
@@ -24,18 +25,36 @@ main{padding:104px 10px 40px;max-width:760px;margin:0 auto}
 #page img{max-width:100%;height:auto}
 #page table{border-collapse:collapse}
 #page td,#page th{border:1px solid var(--line);padding:3px 6px}
+header,.item,#page,#q{transition:background-color .2s,border-color .2s,color .2s}
+.hint{padding:14px 10px;text-align:center;color:var(--mut);font-size:13px}
+@-webkit-keyframes inL{from{-webkit-transform:translateX(40px);opacity:0}to{-webkit-transform:none;opacity:1}}
+@keyframes inL{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+@-webkit-keyframes inR{from{-webkit-transform:translateX(-40px);opacity:0}to{-webkit-transform:none;opacity:1}}
+@keyframes inR{from{transform:translateX(-40px);opacity:0}to{transform:none;opacity:1}}
+.inL{-webkit-animation:inL .22s ease-out;animation:inL .22s ease-out}
+.inR{-webkit-animation:inR .22s ease-out;animation:inR .22s ease-out}
+/* Dark mode: OneNote pages carry their own inline colours, so the page is inverted as a whole
+   and images are inverted back so photos keep their real colours. */
+html.dark #page{background:#e9e9e9;color:#1a1a1a;-webkit-filter:invert(1) hue-rotate(180deg) brightness(.92);filter:invert(1) hue-rotate(180deg) brightness(.92)}
+html.dark #page img{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.087);filter:invert(1) hue-rotate(180deg) brightness(1.087)}
+html.dark #page td,html.dark #page th{border-color:#c9c9c9}
+html.dark #login button{background:#2f2f2f;color:#fff;border-color:#8c8c8c}
+html.dark ::selection{background:#5a3a6a;color:#fff}
+html.dark #q::-webkit-input-placeholder{color:#8f979d}
+html.dark .item:active{background:#222830}
 .hidden{display:none}
 </style>
 </head>
 <body>
 <header>
-  <button id="back" class="hidden">&#8592; Back</button>
+  <button id="back" class="hidden" title="Back (swipe right, right-click)">&#8592; Back</button>
+  <button id="fwd" class="hidden" title="Forward (swipe left)">Forward &#8594;</button>
   <div id="crumb">OneNote Viewer</div>
   <button id="theme">Dark</button>
   <button id="out" class="hidden">Sign out</button>
 </header>
 <div id="bar" class="hidden"><input id="q" type="search" placeholder="Search this list"></div>
-<main>
+<main id="main">
   <div id="login" class="hidden">
     <p>Read-only access to your OneNote notebooks.</p>
     <p id="lmsg" class="msg"></p>
@@ -44,6 +63,7 @@ main{padding:104px 10px 40px;max-width:760px;margin:0 auto}
   </div>
   <div id="list"></div>
   <div id="page" class="hidden"></div>
+  <div id="hint" class="hint hidden"></div>
 </main>
 
 <script>
@@ -56,6 +76,7 @@ var GRAPH = "https://graph.microsoft.com/v1.0/me/onenote/";
 
 var $ = function (id) { return document.getElementById(id); };
 var stack = [];      // navigation: [{level,id,title}]
+var fwd = [];        // forward stack: levels you swiped/stepped back out of
 var items = [];      // current list for search
 var nextLink = null;
 var token = null;
@@ -227,7 +248,7 @@ function clearCache() {
   try { db.transaction("c", "readwrite").objectStore("c").clear(); } catch (e) {}
 }
 function showLogin() {
-  token = null; stack = []; items = []; crumb();
+  token = null; stack = []; fwd = []; items = []; crumb();
   $("lmsg").textContent = loginMsg; loginMsg = "";
   show("login");
 }
@@ -270,6 +291,8 @@ function show(which) {
   $("page").className = which === "page" ? "" : "hidden";
   $("bar").className = which === "list" ? "" : "hidden";
   $("back").className = stack.length ? "" : "hidden";
+  $("fwd").className = fwd.length ? "" : "hidden";
+  $("hint").className = which === "login" ? "hint hidden" : "hint";
   $("out").className = token ? "" : "hidden";
 }
 function fmt(d) { try { return new Date(d).toLocaleDateString(); } catch (e) { return ""; } }
@@ -329,20 +352,44 @@ function load(url, kind, append) {
   });
 }
 
-function go(it) {
-  stack.push(it); crumb();
+function openLevel(it) {
   if (it.kind === "notebooks") load(GRAPH + "notebooks/" + it.id + "/sections?$select=id,displayName,lastModifiedDateTime", "sections");
   else if (it.kind === "sections") load(GRAPH + "sections/" + it.id + "/pages?$select=id,title,lastModifiedDateTime&$orderby=lastModifiedDateTime%20desc&$top=50", "pages");
   else openPage(it);
 }
-
-function back() {
-  stack.pop(); crumb();
-  var p = stack[stack.length - 1];
+function listFor(p) { // the list that is shown when you are "inside" p (null = top level)
   if (!p) load(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime", "notebooks");
-  else if (p.kind === "notebooks") load(GRAPH + "notebooks/" + p.id + "/sections?$select=id,displayName,lastModifiedDateTime", "sections");
-  else load(GRAPH + "sections/" + p.id + "/pages?$select=id,title,lastModifiedDateTime&$orderby=lastModifiedDateTime%20desc&$top=50", "pages");
+  else openLevel(p);
 }
+function anim(c) { var m = $("main"); m.className = ""; void m.offsetWidth; m.className = c; }
+
+function enter(it, push) {
+  stack.push(it); crumb();
+  if (push) { try { history.pushState({ lvl: stack.length }, "", REDIRECT); } catch (e) {} }
+  anim("inL");
+  openLevel(it);
+}
+function go(it) { fwd = []; enter(it, true); }   // a fresh tap clears the forward stack
+
+function leave() {                                  // one level up
+  var it = stack.pop();
+  if (!it) return;
+  fwd.push(it); crumb(); anim("inR");
+  listFor(stack[stack.length - 1]);
+}
+function navBack() {
+  if (!stack.length) return;
+  if (history.state && history.state.lvl === stack.length) history.back(); // popstate does the work
+  else leave();
+}
+function navForward() {
+  if (fwd.length) enter(fwd.pop(), true);
+}
+window.addEventListener("popstate", function (e) {   // phone back button / browser back-forward
+  var lvl = (e.state && e.state.lvl) || 0;
+  if (lvl < stack.length) leave();
+  else if (lvl > stack.length && fwd.length) enter(fwd.pop(), false);
+}, false);
 
 /* ---------- Page viewer ---------- */
 function clean(html) {
@@ -414,15 +461,71 @@ $("in").onclick = function () {
   signIn(false);
 };
 $("out").onclick = signOut;
-$("back").onclick = back;
+$("back").onclick = navBack;
+$("fwd").onclick = navForward;
 $("q").oninput = function () { render(this.value); };
+
+/* ---------- Move left/right: swipe (touch), right-click and keys (PC) ---------- */
+function isField(el) { return /^(INPUT|TEXTAREA)$/.test(el.tagName); }
+function xScrollable(el) {            // don't steal swipes meant for scrolling a wide table
+  while (el && el !== document.body && el.nodeType === 1) {
+    if (el.scrollWidth > el.clientWidth + 2) {
+      var ov = window.getComputedStyle(el).overflowX;
+      if (ov === "auto" || ov === "scroll") return true;
+    }
+    el = el.parentNode;
+  }
+  return false;
+}
+var tx = 0, ty = 0, tt = 0, tok = false, lastTouch = 0;
+document.addEventListener("touchstart", function (e) {
+  var t = e.touches[0];
+  lastTouch = new Date().getTime();
+  tok = e.touches.length === 1 && !isField(e.target) && !xScrollable(e.target);
+  tx = t.clientX; ty = t.clientY; tt = lastTouch;
+}, false);
+document.addEventListener("touchend", function (e) {
+  if (!tok) return;
+  tok = false;
+  var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+  if (new Date().getTime() - tt > 800 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  if (dx > 0) navBack(); else navForward();       // swipe right = back, swipe left = forward
+}, false);
+document.addEventListener("contextmenu", function (e) {
+  if (new Date().getTime() - lastTouch < 2000) return;   // a long-press on a phone keeps its normal menu
+  if (isField(e.target) || !stack.length) return;
+  e.preventDefault();
+  navBack();                                             // right-click = back
+}, false);
+document.addEventListener("mouseup", function (e) {      // mouse side buttons
+  if (e.button === 3) { e.preventDefault(); navBack(); }
+  else if (e.button === 4) { e.preventDefault(); navForward(); }
+}, false);
+document.addEventListener("keydown", function (e) {
+  if (isField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.keyCode === 37) navBack();
+  else if (e.keyCode === 39) navForward();
+}, false);
+$("hint").textContent = ("ontouchstart" in window)
+  ? "Swipe right to go back, swipe left to go forward."
+  : "Right-click to go back. Arrow keys, mouse side buttons and the buttons above also work.";
+
+/* ---------- Theme: Auto (follows the device) / Light / Dark ---------- */
+var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+var mode = lget("theme") || "auto";
+function applyTheme() {
+  var dark = mode === "dark" || (mode === "auto" && mq && mq.matches);
+  document.documentElement.className = dark ? "dark" : "";
+  $("theme").textContent = mode === "auto" ? "Auto" : (dark ? "Dark" : "Light");
+  $("tc").setAttribute("content", dark ? "#181c20" : "#ffffff");
+}
 $("theme").onclick = function () {
-  var d = document.body.className.indexOf("dark") < 0;
-  document.body.className = d ? "dark" : "";
-  $("theme").textContent = d ? "Light" : "Dark";
-  try { localStorage.setItem("dark", d ? "1" : "0"); } catch (e) {}
+  mode = mode === "auto" ? "light" : (mode === "light" ? "dark" : "auto");
+  lset("theme", mode);
+  applyTheme();
 };
-try { if (localStorage.getItem("dark") === "1") { document.body.className = "dark"; $("theme").textContent = "Light"; } } catch (e) {}
+if (mq && mq.addListener) mq.addListener(function () { if (mode === "auto") applyTheme(); });
+applyTheme();
 openDb(init);
 </script>
 </body>

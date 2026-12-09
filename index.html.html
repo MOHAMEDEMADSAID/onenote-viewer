@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OneNote Viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f4ef;--fg:#1d2327;--mut:#6b7378;--card:#fff;--line:#d9d5ca;--acc:#7a3b8f}
+body.dark{--bg:#14171a;--fg:#e4e6e8;--mut:#9aa1a6;--card:#1d2226;--line:#2f363b;--acc:#c28ad6}
+*{box-sizing:border-box}
+html,body{margin:0;background:#f6f4ef;background:var(--bg);color:#1d2327;color:var(--fg);font:16px/1.5 Georgia,"Times New Roman",serif}
+header{position:fixed;top:0;left:0;right:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;align-items:center}
+header button{font:inherit;background:none;border:1px solid var(--line);color:var(--fg);border-radius:4px;padding:4px 10px;margin-right:6px;min-height:36px}
+#crumb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:bold;color:var(--acc)}
+#bar{position:fixed;top:53px;left:0;right:0;padding:8px 10px;background:var(--bg);z-index:4}
+#q{width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--fg)}
+main{padding:104px 10px 40px;max-width:760px;margin:0 auto}
+.item{display:block;width:100%;text-align:left;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:4px;padding:12px;margin:0 0 8px}
+.item small{display:block;color:var(--mut)}
+.msg{padding:30px 10px;text-align:center;color:var(--mut)}
+#login{padding:90px 20px;text-align:center}
+#login button{font:inherit;background:#fff;color:#5e5e5e;border:1px solid #8c8c8c;border-radius:2px;padding:12px 22px;font-family:"Segoe UI",Arial,sans-serif;font-weight:600}
+#page{background:var(--card);padding:12px;border-radius:4px;overflow-x:auto;word-wrap:break-word}
+#page img{max-width:100%;height:auto}
+#page table{border-collapse:collapse}
+#page td,#page th{border:1px solid var(--line);padding:3px 6px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <button id="back" class="hidden">&#8592; Back</button>
+  <div id="crumb">OneNote Viewer</div>
+  <button id="theme">Dark</button>
+  <button id="out" class="hidden">Sign out</button>
+</header>
+<div id="bar" class="hidden"><input id="q" type="search" placeholder="Search this list"></div>
+<main>
+  <div id="login" class="hidden">
+    <p>Read-only access to your OneNote notebooks.</p>
+    <p id="lmsg" class="msg"></p>
+    <button id="in"><svg width="18" height="18" viewBox="0 0 21 21" style="vertical-align:-3px;margin-right:10px"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>Continue with Microsoft</button>
+    <p class="msg">You will sign in on Microsoft's own page. This app never sees your password.</p>
+  </div>
+  <div id="list"></div>
+  <div id="page" class="hidden"></div>
+</main>
+
+<script>
+/* ---------- CONFIG (set once by the developer; users never see this) ---------- */
+var CLIENT_ID = "1b671b1c-e2be-4821-a134-f471802f7481";
+var TENANT = "consumers"; // personal Microsoft accounts. Use "common" to also allow work/school accounts.
+var SCOPE = "Notes.Read offline_access";
+var GRAPH = "https://graph.microsoft.com/v1.0/me/onenote/";
+/* ------------------------------------------------------------------------- */
+
+var $ = function (id) { return document.getElementById(id); };
+var stack = [];      // navigation: [{level,id,title}]
+var items = [];      // current list for search
+var nextLink = null;
+var token = null;
+var REDIRECT = location.origin + location.pathname;
+
+/* ---------- IndexedDB cache (silently skipped if unavailable) ---------- */
+var db = null;
+function openDb(cb) {
+  try {
+    var r = indexedDB.open("onenote-viewer", 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore("c"); };
+    r.onsuccess = function () { db = r.result; cb(); };
+    r.onerror = function () { cb(); };
+  } catch (e) { cb(); }
+}
+function cget(k, cb) {
+  if (!db) return cb(null);
+  try {
+    var q = db.transaction("c").objectStore("c").get(k);
+    q.onsuccess = function () { cb(q.result || null); };
+    q.onerror = function () { cb(null); };
+  } catch (e) { cb(null); }
+}
+function cset(k, v) {
+  if (!db) return;
+  try { db.transaction("c", "readwrite").objectStore("c").put(v, k); } catch (e) {}
+}
+
+/* ---------- Auth: OAuth 2.0 Authorization Code Flow + PKCE ---------- */
+var AUTH = "https://login.microsoftonline.com/" + TENANT + "/oauth2/v2.0/";
+var exp = 0, loginMsg = "", refreshing = false, waiters = [];
+
+function lget(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lset(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function ldel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+function b64url(b) {
+  var s = "";
+  for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function rand(n) {
+  var a = new Uint8Array(n);
+  if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(a);
+  else for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256);
+  return b64url(a);
+}
+/* SHA-256 in plain JS so PKCE (S256) also works on old browsers without crypto.subtle */
+function sha256(ascii) {
+  function rr(v, a) { return (v >>> a) | (v << (32 - a)); }
+  var mp = Math.pow, mw = mp(2, 32), words = [], len = ascii.length * 8, hash = [], k = [], pc = 0, cand = {}, i, j;
+  for (var c = 2; pc < 64; c++) {
+    if (!cand[c]) {
+      for (i = 0; i < 313; i += c) cand[i] = c;
+      hash[pc] = (mp(c, 0.5) * mw) | 0;
+      k[pc++] = (mp(c, 1 / 3) * mw) | 0;
+    }
+  }
+  ascii += "\x80";
+  while (ascii.length % 64 - 56) ascii += "\x00";
+  for (i = 0; i < ascii.length; i++) words[i >> 2] |= ascii.charCodeAt(i) << ((3 - i) % 4) * 8;
+  words[words.length] = (len / mw) | 0;
+  words[words.length] = len;
+  for (j = 0; j < words.length;) {
+    var w = words.slice(j, j += 16), old = hash;
+    hash = hash.slice(0, 8);
+    for (i = 0; i < 64; i++) {
+      var w15 = w[i - 15], w2 = w[i - 2], a = hash[0], e = hash[4];
+      var t1 = hash[7] + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & hash[5]) ^ (~e & hash[6])) + k[i] +
+        (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rr(w15, 7) ^ rr(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (rr(w2, 17) ^ rr(w2, 19) ^ (w2 >>> 10))) | 0);
+      var t2 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash = [(t1 + t2) | 0].concat(hash);
+      hash[4] = (hash[4] + t1) | 0;
+    }
+    for (i = 0; i < 8; i++) hash[i] = (hash[i] + old[i]) | 0;
+  }
+  var out = [];
+  for (i = 0; i < 8; i++) for (j = 3; j >= 0; j--) out.push((hash[i] >> (j * 8)) & 255);
+  return out;
+}
+function parseQs(s) {
+  var p = {}, a = s.split("&");
+  for (var i = 0; i < a.length; i++) {
+    if (!a[i]) continue;
+    var kv = a[i].split("=");
+    p[kv[0]] = decodeURIComponent((kv[1] || "").replace(/\+/g, " "));
+  }
+  return p;
+}
+
+/* Redirect the browser to Microsoft's own sign-in page. silent=true adds prompt=none (no UI). */
+function signIn(silent) {
+  var verifier = rand(48), state = rand(16);
+  sessionStorage.setItem("pv", verifier);
+  sessionStorage.setItem("st", state);
+  location.href = AUTH + "authorize?client_id=" + encodeURIComponent(CLIENT_ID) +
+    "&response_type=code&response_mode=query" +
+    "&redirect_uri=" + encodeURIComponent(REDIRECT) +
+    "&scope=" + encodeURIComponent(SCOPE) +
+    "&state=" + state +
+    "&code_challenge=" + b64url(sha256(verifier)) + "&code_challenge_method=S256" +
+    (silent ? "&prompt=none" : "");
+}
+
+/* Token endpoint: code exchange and refresh */
+function tokenReq(p, cb) {
+  p.client_id = CLIENT_ID;
+  p.scope = SCOPE;
+  var body = [];
+  for (var k in p) body.push(k + "=" + encodeURIComponent(p[k]));
+  var x = new XMLHttpRequest();
+  x.open("POST", AUTH + "token", true);
+  x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+  x.onload = function () {
+    var r;
+    try { r = JSON.parse(x.responseText); } catch (e) { r = {}; }
+    if (x.status === 200 && r.access_token) {
+      token = r.access_token;
+      exp = new Date().getTime() + (r.expires_in - 120) * 1000;
+      if (r.refresh_token) lset("rt", r.refresh_token); // rotated on every refresh
+      lset("hs", "1");                                   // "had a session" hint
+      cb(true);
+    } else {
+      if (r.error === "invalid_grant") { ldel("rt"); }
+      cb(false);
+    }
+  };
+  x.onerror = function () { cb(false); };
+  x.send(body.join("&"));
+}
+
+/* Returns a valid access token, refreshing it if needed (one refresh at a time) */
+function ensureToken(cb) {
+  if (token && exp > new Date().getTime()) return cb(true);
+  var rt = lget("rt");
+  if (!rt) return cb(false);
+  waiters.push(cb);
+  if (refreshing) return;
+  refreshing = true;
+  tokenReq({ grant_type: "refresh_token", refresh_token: rt }, function (ok) {
+    refreshing = false;
+    var w = waiters; waiters = [];
+    for (var i = 0; i < w.length; i++) w[i](ok);
+  });
+}
+
+/* Handles the redirect back from Microsoft (?code=... or ?error=...) */
+var QUIET = { login_required: 1, interaction_required: 1, consent_required: 1, account_selection_required: 1 };
+function handleRedirect(done) {
+  var q = parseQs(location.search.replace(/^\?/, ""));
+  if (!q.code && !q.error) return done();
+  history.replaceState(null, "", REDIRECT);
+  var st = sessionStorage.getItem("st"), pv = sessionStorage.getItem("pv");
+  sessionStorage.removeItem("st"); sessionStorage.removeItem("pv");
+  if (q.error) {
+    ldel("hs");
+    if (!QUIET[q.error]) loginMsg = "Sign-in was not completed: " + (q.error_description || q.error);
+    return done();
+  }
+  if (!pv || q.state !== st) { ldel("hs"); loginMsg = "Sign-in could not be verified. Please try again."; return done(); }
+  tokenReq({ grant_type: "authorization_code", code: q.code, redirect_uri: REDIRECT, code_verifier: pv }, function (ok) {
+    if (!ok) { ldel("hs"); loginMsg = "Could not finish signing in. Please try again."; }
+    done();
+  });
+}
+
+function clearCache() {
+  if (!db) return;
+  try { db.transaction("c", "readwrite").objectStore("c").clear(); } catch (e) {}
+}
+function showLogin() {
+  token = null; stack = []; items = []; crumb();
+  $("lmsg").textContent = loginMsg; loginMsg = "";
+  show("login");
+}
+function signOut() {
+  token = null; exp = 0;
+  ldel("rt"); ldel("hs");
+  sessionStorage.clear();
+  clearCache();
+  showLogin();
+}
+
+/* ---------- Graph requests ---------- */
+function xhr(url, type, cb, retried) {
+  ensureToken(function (ok) {
+    if (!ok) return showLogin();
+    var x = new XMLHttpRequest();
+    x.open("GET", url, true);
+    x.setRequestHeader("Authorization", "Bearer " + token);
+    if (type) x.responseType = type;
+    x.onload = function () {
+      if (x.status === 401 && !retried) { token = null; return xhr(url, type, cb, true); }
+      if (x.status >= 200 && x.status < 300) cb(null, x.response);
+      else cb(x.status);
+    };
+    x.onerror = function () { cb(0); };
+    x.send();
+  });
+}
+function getJson(url, cb) {
+  xhr(url, "text", function (err, txt) {
+    if (err !== null) return cb(err);
+    try { cb(null, JSON.parse(txt)); } catch (e) { cb(-1); }
+  });
+}
+
+/* ---------- Views ---------- */
+function show(which) {
+  $("login").className = which === "login" ? "" : "hidden";
+  $("list").className = which === "list" ? "" : "hidden";
+  $("page").className = which === "page" ? "" : "hidden";
+  $("bar").className = which === "list" ? "" : "hidden";
+  $("back").className = stack.length ? "" : "hidden";
+  $("out").className = token ? "" : "hidden";
+}
+function fmt(d) { try { return new Date(d).toLocaleDateString(); } catch (e) { return ""; } }
+function msg(t) { $("list").innerHTML = '<div class="msg"></div>'; $("list").firstChild.appendChild(document.createTextNode(t)); }
+
+function render(filter) {
+  var box = $("list"), f = (filter || "").toLowerCase();
+  box.innerHTML = "";
+  var n = 0;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (f && it.title.toLowerCase().indexOf(f) < 0) continue;
+    n++;
+    var b = document.createElement("button");
+    b.className = "item";
+    b.appendChild(document.createTextNode(it.title));
+    var s = document.createElement("small");
+    s.appendChild(document.createTextNode(it.date ? fmt(it.date) : ""));
+    b.appendChild(s);
+    b.onclick = (function (x) { return function () { go(x); }; })(it);
+    box.appendChild(b);
+  }
+  if (!n) msg(items.length ? "No matches." : "Nothing here yet.");
+  if (nextLink) {
+    var m = document.createElement("button");
+    m.className = "item"; m.appendChild(document.createTextNode("Load more"));
+    m.onclick = function () { load(nextLink, "pages", true); };
+    box.appendChild(m);
+  }
+}
+
+function crumb() {
+  var t = [];
+  for (var i = 0; i < stack.length; i++) t.push(stack[i].title);
+  $("crumb").textContent = t.length ? t.join(" / ") : "Notebooks";
+}
+
+function load(url, kind, append) {
+  show("list");
+  if (!append) { items = []; msg("Loading..."); $("q").value = ""; }
+  var key = "L:" + url;
+  function apply(data) {
+    nextLink = data["@odata.nextLink"] || null;
+    var v = data.value || [];
+    for (var i = 0; i < v.length; i++)
+      items.push({ kind: kind, id: v[i].id, title: v[i].displayName || v[i].title || "(untitled)", date: v[i].lastModifiedDateTime });
+    render($("q").value);
+  }
+  cget(key, function (cached) {
+    if (cached && !append) apply(cached);
+    getJson(url, function (err, data) {
+      if (err !== null) { if (!cached) msg("Could not load (error " + err + "). Check your connection."); return; }
+      cset(key, data);
+      if (!append) items = [];
+      apply(data);
+    });
+  });
+}
+
+function go(it) {
+  stack.push(it); crumb();
+  if (it.kind === "notebooks") load(GRAPH + "notebooks/" + it.id + "/sections?$select=id,displayName,lastModifiedDateTime", "sections");
+  else if (it.kind === "sections") load(GRAPH + "sections/" + it.id + "/pages?$select=id,title,lastModifiedDateTime&$orderby=lastModifiedDateTime%20desc&$top=50", "pages");
+  else openPage(it);
+}
+
+function back() {
+  stack.pop(); crumb();
+  var p = stack[stack.length - 1];
+  if (!p) load(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime", "notebooks");
+  else if (p.kind === "notebooks") load(GRAPH + "notebooks/" + p.id + "/sections?$select=id,displayName,lastModifiedDateTime", "sections");
+  else load(GRAPH + "sections/" + p.id + "/pages?$select=id,title,lastModifiedDateTime&$orderby=lastModifiedDateTime%20desc&$top=50", "pages");
+}
+
+/* ---------- Page viewer ---------- */
+function clean(html) {
+  var doc = new DOMParser().parseFromString(html, "text/html");
+  var bad = doc.querySelectorAll("script,iframe,object,embed,link,meta");
+  for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+  var all = doc.body.querySelectorAll("*");
+  for (var j = 0; j < all.length; j++) {
+    var a = all[j].attributes;
+    for (var k = a.length - 1; k >= 0; k--)
+      if (/^on/i.test(a[k].name)) all[j].removeAttribute(a[k].name);
+  }
+  return doc.body.innerHTML;
+}
+
+function loadImages(root) {
+  var imgs = root.getElementsByTagName("img"), q = [];
+  for (var i = 0; i < imgs.length; i++) {
+    var u = imgs[i].getAttribute("data-fullres-src") || imgs[i].getAttribute("src");
+    if (u && u.indexOf("graph.microsoft.com") > -1) q.push([imgs[i], u]);
+  }
+  function step() {
+    var n = q.shift();
+    if (!n) return;
+    xhr(n[1], "blob", function (err, blob) {
+      if (!err && blob) n[0].src = (window.URL || window.webkitURL).createObjectURL(blob);
+      step();
+    });
+  }
+  step(); step(); // two at a time
+}
+
+function openPage(it) {
+  show("page");
+  var box = $("page");
+  box.innerHTML = '<div class="msg">Loading page...</div>';
+  var key = "P:" + it.id + ":" + it.date;
+  function paint(html) { box.innerHTML = clean(html); loadImages(box); window.scrollTo(0, 0); }
+  cget(key, function (c) {
+    if (c) return paint(c);
+    xhr(GRAPH + "pages/" + it.id + "/content", "text", function (err, html) {
+      if (err !== null) { box.innerHTML = '<div class="msg">Could not open this page (error ' + err + ').</div>'; return; }
+      cset(key, html);
+      paint(html);
+    });
+  });
+}
+
+/* ---------- Boot ---------- */
+function init() {
+  if (CLIENT_ID.indexOf("PASTE") === 0) { showLogin(); return; }
+  handleRedirect(function () {
+    ensureToken(function (ok) {
+      if (ok) {                         // signed in: go straight to the notebook list
+        stack = []; crumb();
+        load(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime", "notebooks");
+      } else if (lget("hs")) {          // had a session before: try a silent, no-UI sign-in
+        ldel("hs");                     // cleared first so a failure can never loop
+        signIn(true);
+      } else {
+        showLogin();
+      }
+    });
+  });
+}
+
+$("in").onclick = function () {
+  if (CLIENT_ID.indexOf("PASTE") === 0) { $("lmsg").textContent = "Sign-in isn't set up yet: CLIENT_ID at the top of this file is still the placeholder."; return; }
+  signIn(false);
+};
+$("out").onclick = signOut;
+$("back").onclick = back;
+$("q").oninput = function () { render(this.value); };
+$("theme").onclick = function () {
+  var d = document.body.className.indexOf("dark") < 0;
+  document.body.className = d ? "dark" : "";
+  $("theme").textContent = d ? "Light" : "Dark";
+  try { localStorage.setItem("dark", d ? "1" : "0"); } catch (e) {}
+};
+try { if (localStorage.getItem("dark") === "1") { document.body.className = "dark"; $("theme").textContent = "Light"; } } catch (e) {}
+openDb(init);
+</script>
+</body>
+</html>

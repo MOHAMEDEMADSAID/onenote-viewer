@@ -6,57 +6,68 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" id="tc" content="#ffffff">
 <style>
-:root{--bg:#f6f4ef;--fg:#1d2327;--mut:#6b7378;--card:#fff;--line:#d9d5ca;--acc:#7a3b8f}
-html.dark{--bg:#0f1214;--fg:#e6e8ea;--mut:#8f979d;--card:#181c20;--line:#2a3036;--acc:#c995dc;color-scheme:dark}
+:root{--bg:#f4f2ec;--fg:#1d2327;--mut:#6b7378;--card:#fff;--line:#dcd8cd;--acc:#7a3b8f;--rule:#bcd0e6}
+html.dark{--bg:#0c0d10;--fg:#e8eaed;--mut:#8b929a;--card:#15171c;--line:#252932;--acc:#b794f6;color-scheme:dark}
 *{box-sizing:border-box}
-html,body{margin:0;background:#f6f4ef;background:var(--bg);color:#1d2327;color:var(--fg);font:16px/1.5 Georgia,"Times New Roman",serif}
+html,body{margin:0;background:#f4f2ec;background:var(--bg);color:#1d2327;color:var(--fg);font:16px/1.5 Georgia,"Times New Roman",serif}
 header{position:fixed;top:0;left:0;right:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;align-items:center}
-header button{font:inherit;background:none;border:1px solid var(--line);color:var(--fg);border-radius:4px;padding:4px 10px;margin-right:6px;min-height:36px}
-#crumb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:bold;color:var(--acc)}
+header button{font:inherit;font-size:14px;background:none;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:4px 10px;margin-right:6px;min-height:36px;white-space:nowrap}
+header button:active{background:var(--line)}
+#crumb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:bold;color:var(--acc);margin-right:6px}
 #bar{position:fixed;top:53px;left:0;right:0;padding:8px 10px;background:var(--bg);z-index:4}
-#q{width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--fg)}
-main{padding:104px 10px 40px;max-width:760px;margin:0 auto}
-.item{display:block;width:100%;text-align:left;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:4px;padding:12px;margin:0 0 8px}
-.item small{display:block;color:var(--mut)}
+#q{width:100%;padding:9px 12px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)}
+main{padding:104px 10px 70px;max-width:760px;margin:0 auto}
+.item{display:block;width:100%;text-align:left;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:8px;padding:12px;margin:0 0 8px}
+.item small{display:block;color:var(--mut);font-size:13px}
+.item:active{background:var(--line)}
 .msg{padding:30px 10px;text-align:center;color:var(--mut)}
-#login{padding:90px 20px;text-align:center}
-#login button{font:inherit;background:#fff;color:#5e5e5e;border:1px solid #8c8c8c;border-radius:2px;padding:12px 22px;font-family:"Segoe UI",Arial,sans-serif;font-weight:600}
-#page{position:relative;background:var(--card);padding:12px;border-radius:4px;overflow:auto;-webkit-overflow-scrolling:touch;word-wrap:break-word}
+#login,#sync{padding:80px 20px;text-align:center}
+#login button,#sync button{font:inherit;background:#fff;color:#5e5e5e;border:1px solid #8c8c8c;border-radius:4px;padding:12px 22px;font-family:"Segoe UI",Arial,sans-serif;font-weight:600;margin-top:16px}
+.sp{width:36px;height:36px;border:4px solid var(--line);border-top-color:var(--acc);border-radius:50%;margin:0 auto 18px;-webkit-animation:spin 1s linear infinite;animation:spin 1s linear infinite}
+@-webkit-keyframes spin{to{-webkit-transform:rotate(360deg)}}@keyframes spin{to{transform:rotate(360deg)}}
+.pb{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:12px auto;max-width:360px}
+.pb i{display:block;height:100%;width:0;background:var(--acc);transition:width .25s}
+#st{position:fixed;left:10px;right:10px;bottom:10px;z-index:6;max-width:420px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--mut);display:flex;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+#st div{flex:1}#st .pb{margin:6px 0 0;height:5px;max-width:none}
+#stop{font:inherit;background:none;border:0;color:var(--mut);font-size:18px;padding:4px 8px}
+#page{position:relative;background-color:var(--card);padding:12px;border-radius:8px;overflow:auto;-webkit-overflow-scrolling:touch;word-wrap:break-word;height:calc(100vh - 76px);height:calc(100dvh - 76px)}
 #page img{max-width:100%;height:auto}
 #page table{border-collapse:collapse}
 #page td,#page th{border:1px solid var(--line);padding:3px 6px}
-header,.item,#page,#q{transition:background-color .2s,border-color .2s,color .2s}
+#page.rl1{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px);background-attachment:local}
+#page.rl2{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px),repeating-linear-gradient(to right,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px);background-attachment:local}
+#page [data-tag]::before{content:"\25C6 ";color:#7a3b8f}
+#page [data-tag*="to-do"]::before{content:"\2610 "}
+#page [data-tag*="important"]::before{content:"\2605 ";color:#d98a00}
+#page [data-tag*="question"]::before{content:"? ";color:#c0392b;font-weight:bold}
+#page [data-tag*="idea"]::before{content:"\1F4A1 "}
+#page [data-tag*="completed"]::before{content:"\2611 "}
+#page a.att,#page a.vid{display:inline-block;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(122,59,143,.1);color:inherit;text-decoration:none;margin:2px 0}
 ::-webkit-scrollbar{width:22px;height:22px}
 ::-webkit-scrollbar-track{background:var(--line)}
 ::-webkit-scrollbar-thumb{background:var(--acc);border:4px solid var(--line);border-radius:12px;min-height:64px;min-width:64px}
 ::-webkit-scrollbar-corner{background:var(--line)}
-html.dark #page::-webkit-scrollbar-track,html.dark #page::-webkit-scrollbar-corner{background:#d5d5d5}
-html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
 body.panning,body.panning *{cursor:-webkit-grabbing!important;cursor:grabbing!important;-webkit-user-select:none;user-select:none}
 .hint{padding:14px 10px;text-align:center;color:var(--mut);font-size:13px}
-@-webkit-keyframes inL{from{-webkit-transform:translateX(40px);opacity:0}to{-webkit-transform:none;opacity:1}}
-@keyframes inL{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
-@-webkit-keyframes inR{from{-webkit-transform:translateX(-40px);opacity:0}to{-webkit-transform:none;opacity:1}}
-@keyframes inR{from{transform:translateX(-40px);opacity:0}to{transform:none;opacity:1}}
-.inL{-webkit-animation:inL .22s ease-out;animation:inL .22s ease-out}
-.inR{-webkit-animation:inR .22s ease-out;animation:inR .22s ease-out}
-/* Dark mode: OneNote pages carry their own inline colours, so the page is inverted as a whole
-   and images are inverted back so photos keep their real colours. */
-html.dark #page{background:#e9e9e9;color:#1a1a1a;-webkit-filter:invert(1) hue-rotate(180deg) brightness(.92);filter:invert(1) hue-rotate(180deg) brightness(.92)}
-html.dark #page img{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.087);filter:invert(1) hue-rotate(180deg) brightness(1.087)}
+@-webkit-keyframes fd{from{opacity:.35}to{opacity:1}}@keyframes fd{from{opacity:.35}to{opacity:1}}
+.fd{-webkit-animation:fd .15s ease-out;animation:fd .15s ease-out}
+html.dark #page{background-color:#e7e5e0;color:#1a1a1a;-webkit-filter:invert(1) hue-rotate(180deg) brightness(.93);filter:invert(1) hue-rotate(180deg) brightness(.93)}
+html.dark #page img{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.075);filter:invert(1) hue-rotate(180deg) brightness(1.075)}
 html.dark #page td,html.dark #page th{border-color:#c9c9c9}
-html.dark #login button{background:#2f2f2f;color:#fff;border-color:#8c8c8c}
+html.dark #login button,html.dark #sync button{background:#2a2d34;color:#fff;border-color:#555}
 html.dark ::selection{background:#5a3a6a;color:#fff}
-html.dark #q::-webkit-input-placeholder{color:#8f979d}
-html.dark .item:active{background:#222830}
-.hidden{display:none}
+html.dark #page::-webkit-scrollbar-track,html.dark #page::-webkit-scrollbar-corner{background:#d5d5d5}
+html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
+.hidden{display:none!important}
 </style>
 </head>
 <body>
 <header>
-  <button id="back" class="hidden" title="Back (swipe right, right-click)">&#8592; Back</button>
-  <button id="fwd" class="hidden" title="Forward (swipe left)">Forward &#8594;</button>
+  <button id="back" class="hidden">&#8592;</button>
+  <button id="fwd" class="hidden">&#8594;</button>
   <div id="crumb">OneNote Viewer</div>
+  <button id="rl" class="hidden">Lines: Off</button>
+  <button id="sy" class="hidden" title="Sync now">&#10227;</button>
   <button id="theme">Dark</button>
   <button id="out" class="hidden">Sign out</button>
 </header>
@@ -68,28 +79,32 @@ html.dark .item:active{background:#222830}
     <button id="in"><svg width="18" height="18" viewBox="0 0 21 21" style="vertical-align:-3px;margin-right:10px"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>Continue with Microsoft</button>
     <p class="msg">You will sign in on Microsoft's own page. This app never sees your password.</p>
   </div>
+  <div id="sync" class="hidden">
+    <div class="sp"></div>
+    <div id="sm">Syncing...</div>
+    <div class="pb"><i id="spb"></i></div>
+    <button id="open" class="hidden">Open saved copy now</button>
+    <button id="retry" class="hidden">Retry</button>
+  </div>
   <div id="list"></div>
   <div id="page" class="hidden"></div>
   <div id="hint" class="hint hidden"></div>
 </main>
+<div id="st" class="hidden"><div><span id="stt"></span><div class="pb"><i id="pbi"></i></div></div><button id="stop" title="Stop">&#10005;</button></div>
 
 <script>
-/* ---------- CONFIG (set once by the developer; users never see this) ---------- */
+/* ---------- CONFIG ---------- */
 var CLIENT_ID = "1b671b1c-e2be-4821-a134-f471802f7481";
-var TENANT = "consumers"; // personal Microsoft accounts. Use "common" to also allow work/school accounts.
+var TENANT = "consumers"; // "common" also allows work/school accounts
 var SCOPE = "Notes.Read offline_access";
 var GRAPH = "https://graph.microsoft.com/v1.0/me/onenote/";
-/* ------------------------------------------------------------------------- */
 
 var $ = function (id) { return document.getElementById(id); };
-var stack = [];      // navigation: [{level,id,title}]
-var fwd = [];        // forward stack: levels you swiped/stepped back out of
-var items = [];      // current list for search
-var nextLink = null;
-var token = null;
+var stack = [], fwd = [], items = [], token = null;
+var idx = null, syncGen = 0, syncing = false, appOpen = false, navId = 0;
 var REDIRECT = location.origin + location.pathname;
 
-/* ---------- IndexedDB cache (silently skipped if unavailable) ---------- */
+/* ---------- IndexedDB cache ---------- */
 var db = null;
 function openDb(cb) {
   try {
@@ -112,7 +127,7 @@ function cset(k, v) {
   try { db.transaction("c", "readwrite").objectStore("c").put(v, k); } catch (e) {}
 }
 
-/* ---------- Auth: OAuth 2.0 Authorization Code Flow + PKCE ---------- */
+/* ---------- Auth: OAuth 2.0 code flow + PKCE ---------- */
 var AUTH = "https://login.microsoftonline.com/" + TENANT + "/oauth2/v2.0/";
 var exp = 0, loginMsg = "", refreshing = false, waiters = [];
 
@@ -131,7 +146,6 @@ function rand(n) {
   else for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256);
   return b64url(a);
 }
-/* SHA-256 in plain JS so PKCE (S256) also works on old browsers without crypto.subtle */
 function sha256(ascii) {
   function rr(v, a) { return (v >>> a) | (v << (32 - a)); }
   var mp = Math.pow, mw = mp(2, 32), words = [], len = ascii.length * 8, hash = [], k = [], pc = 0, cand = {}, i, j;
@@ -173,8 +187,6 @@ function parseQs(s) {
   }
   return p;
 }
-
-/* Redirect the browser to Microsoft's own sign-in page. silent=true adds prompt=none (no UI). */
 function signIn(silent) {
   var verifier = rand(48), state = rand(16);
   sessionStorage.setItem("pv", verifier);
@@ -187,8 +199,6 @@ function signIn(silent) {
     "&code_challenge=" + b64url(sha256(verifier)) + "&code_challenge_method=S256" +
     (silent ? "&prompt=none" : "");
 }
-
-/* Token endpoint: code exchange and refresh */
 function tokenReq(p, cb) {
   p.client_id = CLIENT_ID;
   p.scope = SCOPE;
@@ -203,8 +213,8 @@ function tokenReq(p, cb) {
     if (x.status === 200 && r.access_token) {
       token = r.access_token;
       exp = new Date().getTime() + (r.expires_in - 120) * 1000;
-      if (r.refresh_token) lset("rt", r.refresh_token); // rotated on every refresh
-      lset("hs", "1");                                   // "had a session" hint
+      if (r.refresh_token) lset("rt", r.refresh_token);
+      lset("hs", "1");
       cb(true);
     } else {
       if (r.error === "invalid_grant") { ldel("rt"); }
@@ -214,8 +224,6 @@ function tokenReq(p, cb) {
   x.onerror = function () { cb(false); };
   x.send(body.join("&"));
 }
-
-/* Returns a valid access token, refreshing it if needed (one refresh at a time) */
 function ensureToken(cb) {
   if (token && exp > new Date().getTime()) return cb(true);
   var rt = lget("rt");
@@ -229,8 +237,6 @@ function ensureToken(cb) {
     for (var i = 0; i < w.length; i++) w[i](ok);
   });
 }
-
-/* Handles the redirect back from Microsoft (?code=... or ?error=...) */
 var QUIET = { login_required: 1, interaction_required: 1, consent_required: 1, account_selection_required: 1 };
 function handleRedirect(done) {
   var q = parseQs(location.search.replace(/^\?/, ""));
@@ -249,34 +255,38 @@ function handleRedirect(done) {
     done();
   });
 }
-
 function clearCache() {
   if (!db) return;
   try { db.transaction("c", "readwrite").objectStore("c").clear(); } catch (e) {}
 }
 function showLogin() {
-  token = null; stack = []; fwd = []; items = []; crumb();
+  token = null; stack = []; fwd = []; items = []; appOpen = false; crumb();
   $("lmsg").textContent = loginMsg; loginMsg = "";
   show("login");
 }
 function signOut() {
-  token = null; exp = 0;
+  syncGen++; idx = null; appOpen = false; token = null; exp = 0;
   ldel("rt"); ldel("hs");
   sessionStorage.clear();
   clearCache();
   showLogin();
 }
 
-/* ---------- Graph requests ---------- */
-function xhr(url, type, cb, retried) {
+/* ---------- Graph requests (retries when throttled) ---------- */
+function xhr(url, type, cb, tries) {
+  tries = tries || 0;
   ensureToken(function (ok) {
-    if (!ok) return showLogin();
+    if (!ok) { if (lget("rt")) return cb(0); return showLogin(); }
     var x = new XMLHttpRequest();
     x.open("GET", url, true);
     x.setRequestHeader("Authorization", "Bearer " + token);
     if (type) x.responseType = type;
     x.onload = function () {
-      if (x.status === 401 && !retried) { token = null; return xhr(url, type, cb, true); }
+      if (x.status === 401 && tries < 2) { token = null; exp = 0; return xhr(url, type, cb, tries + 1); }
+      if ((x.status === 429 || x.status === 503) && tries < 6) {
+        var ra = parseInt(x.getResponseHeader("Retry-After"), 10) || 4;
+        return setTimeout(function () { xhr(url, type, cb, tries + 1); }, ra * 1000);
+      }
       if (x.status >= 200 && x.status < 300) cb(null, x.response, x);
       else cb(x.status);
     };
@@ -290,156 +300,260 @@ function getJson(url, cb) {
     try { cb(null, JSON.parse(txt)); } catch (e) { cb(-1); }
   });
 }
+function getAll(url, cb, acc) {
+  acc = acc || [];
+  getJson(url, function (err, d) {
+    if (err !== null) return cb(err, acc);
+    acc = acc.concat(d.value || []);
+    if (d["@odata.nextLink"]) getAll(d["@odata.nextLink"], cb, acc); else cb(null, acc);
+  });
+}
+function pool(list, n, work, done, gen) {
+  var i = 0, act = 0, fin = false;
+  function nx() {
+    if (gen !== syncGen) return;
+    while (act < n && i < list.length) { act++; work(list[i++], function () { act--; nx(); }); }
+    if (!act && i >= list.length && !fin) { fin = true; done(); }
+  }
+  nx();
+}
 
-/* ---------- Views ---------- */
-function show(which) {
-  $("login").className = which === "login" ? "" : "hidden";
-  $("list").className = which === "list" ? "" : "hidden";
-  $("page").className = which === "page" ? "" : "hidden";
-  $("bar").className = which === "list" ? "" : "hidden";
-  $("back").className = stack.length ? "" : "hidden";
-  $("fwd").className = fwd.length ? "" : "hidden";
-  $("hint").className = which === "list" ? "hint" : "hint hidden";
-  $("main").style.paddingTop = which === "page" ? "60px" : "";
-  $("main").style.paddingBottom = which === "page" ? "10px" : "";
-  $("main").style.maxWidth = which === "page" ? "none" : "";
-  if (which === "page") fitPage();
-  $("out").className = token ? "" : "hidden";
+/* ---------- Sync: notebooks > sections > pages index, then page contents ---------- */
+function prog(t, p) {
+  $("sm").textContent = t; $("spb").style.width = p + "%";
+  $("stt").textContent = t; $("pbi").style.width = p + "%";
+  $("st").className = appOpen ? "" : "hidden";
 }
-function fitPage() {
-  var h = (window.innerHeight || 600) - 76;
-  $("page").style.height = (h < 200 ? 200 : h) + "px";
+function doSync() {
+  var gen = ++syncGen, old = idx || { nb: [], sec: {}, pg: {} }, n = { nb: [], sec: {}, pg: {}, t: 0 }, od = {}, a, b;
+  syncing = true;
+  for (a in old.sec) for (b = 0; b < old.sec[a].length; b++) od[old.sec[a][b].id] = old.sec[a][b].date;
+  function fail(e) {
+    syncing = false;
+    if (appOpen) { prog("Sync failed (error " + e + "). Showing saved copy.", 0); return; }
+    if (idx) return startApp();
+    $("sm").textContent = "Could not sync (error " + e + ")."; $("retry").className = "";
+  }
+  $("retry").className = "hidden";
+  prog("Reading notebooks...", 4);
+  getAll(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime&$top=100", function (e, nb) {
+    if (gen !== syncGen) return;
+    if (e !== null) return fail(e);
+    var i;
+    for (i = 0; i < nb.length; i++) n.nb.push({ kind: "notebooks", id: nb[i].id, title: nb[i].displayName || "(untitled)", date: nb[i].lastModifiedDateTime });
+    prog("Reading sections...", 12);
+    getAll(GRAPH + "sections?$select=id,displayName,lastModifiedDateTime&$expand=parentNotebook($select=id),parentSectionGroup($select=displayName)&$top=100", function (e2, sc) {
+      if (gen !== syncGen) return;
+      if (e2 !== null) return fail(e2);
+      var secs = [], j, s, pid, it;
+      for (j = 0; j < sc.length; j++) {
+        s = sc[j]; pid = s.parentNotebook && s.parentNotebook.id;
+        if (!pid) continue;
+        it = { kind: "sections", id: s.id, title: s.displayName || "(untitled)", date: s.lastModifiedDateTime, grp: s.parentSectionGroup ? s.parentSectionGroup.displayName : "" };
+        (n.sec[pid] = n.sec[pid] || []).push(it); secs.push(it);
+      }
+      prog("Reading pages...", 20);
+      var k = 0;
+      pool(secs, 3, function (sec, next) {
+        if (od[sec.id] === sec.date && old.pg[sec.id]) { n.pg[sec.id] = old.pg[sec.id]; k++; return next(); }
+        getAll(GRAPH + "sections/" + sec.id + "/pages?$select=id,title,lastModifiedDateTime,level,order&$top=100", function (e3, pg) {
+          if (e3 === null) {
+            pg.sort(function (x, y) { return (x.order || 0) - (y.order || 0); });
+            var arr = [], m;
+            for (m = 0; m < pg.length; m++) arr.push({ kind: "pages", id: pg[m].id, title: pg[m].title || "(untitled)", date: pg[m].lastModifiedDateTime, level: pg[m].level || 0 });
+            n.pg[sec.id] = arr;
+          } else n.pg[sec.id] = old.pg[sec.id] || [];
+          k++; prog("Reading pages... " + k + "/" + secs.length, 20 + k / secs.length * 70);
+          next();
+        });
+      }, function () {
+        n.t = new Date().getTime(); idx = n; cset("idx", n);
+        if (!appOpen) startApp(); else if (!stack.length) listFor(null);
+        bgPages(gen);
+      }, gen);
+    });
+  });
 }
-window.addEventListener("resize", function () { if ($("page").className === "") fitPage(); }, false);
+function bgPages(gen) {
+  var todo = [], s, i;
+  for (s in idx.pg) for (i = 0; i < idx.pg[s].length; i++) todo.push(idx.pg[s][i]);
+  todo.sort(function (x, y) { return x.date < y.date ? 1 : (x.date > y.date ? -1 : 0); });
+  var d = 0, t = todo.length;
+  prog("Downloading pages...", 0);
+  pool(todo, 2, function (p, next) {
+    var key = "P2:" + p.id + ":" + p.date;
+    cget(key, function (c) {
+      if (c) { d++; return next(); }
+      fetchPage(p, function (err, r) {
+        if (!err) cset(key, r);
+        d++; if (d % 3 === 0 || d === t) prog("Downloading pages " + d + "/" + t, d / t * 100);
+        next();
+      });
+    });
+  }, function () {
+    syncing = false; prog("All " + t + " pages ready \u2713", 100);
+    setTimeout(function () { if (gen === syncGen) $("st").className = "hidden"; }, 4000);
+  }, gen);
+}
+function startApp() {
+  appOpen = true; stack = []; fwd = []; crumb(); listFor(null);
+}
+
+/* ---------- Views (lists come from the local index: instant, no flicker) ---------- */
+function show(w) {
+  $("login").className = w === "login" ? "" : "hidden";
+  $("sync").className = w === "sync" ? "" : "hidden";
+  $("list").className = w === "list" ? "" : "hidden";
+  $("page").className = w === "page" ? rcls() : "hidden";
+  $("bar").className = w === "list" ? "" : "hidden";
+  $("back").className = stack.length && w !== "sync" ? "" : "hidden";
+  $("fwd").className = fwd.length && w !== "sync" ? "" : "hidden";
+  $("rl").className = w === "page" ? "" : "hidden";
+  $("sy").className = w === "list" || w === "page" ? "" : "hidden";
+  $("hint").className = w === "list" ? "hint" : "hint hidden";
+  $("main").style.paddingTop = w === "page" ? "60px" : "";
+  $("main").style.paddingBottom = w === "page" ? "10px" : "";
+  $("main").style.maxWidth = w === "page" ? "none" : "";
+  $("out").className = lget("rt") && w !== "sync" ? "" : "hidden";
+}
 function fmt(d) { try { return new Date(d).toLocaleDateString(); } catch (e) { return ""; } }
 function msg(t) { $("list").innerHTML = '<div class="msg"></div>'; $("list").firstChild.appendChild(document.createTextNode(t)); }
-
+function info(it) {
+  var c = it.kind === "notebooks" ? (idx.sec[it.id] || []).length + " sections \u00B7 "
+        : it.kind === "sections" ? (it.grp ? it.grp + " \u00B7 " : "") + (idx.pg[it.id] || []).length + " pages \u00B7 " : "";
+  return c + (it.date ? fmt(it.date) : "");
+}
 function render(filter) {
-  var box = $("list"), f = (filter || "").toLowerCase();
+  var box = $("list"), f = (filter || "").toLowerCase(), n = 0, i, it, b, s;
   box.innerHTML = "";
-  var n = 0;
-  for (var i = 0; i < items.length; i++) {
-    var it = items[i];
+  for (i = 0; i < items.length; i++) {
+    it = items[i];
     if (f && it.title.toLowerCase().indexOf(f) < 0) continue;
     n++;
-    var b = document.createElement("button");
+    b = document.createElement("button");
     b.className = "item";
+    if (it.level) b.style.paddingLeft = (12 + Math.min(it.level, 4) * 18) + "px";
     b.appendChild(document.createTextNode(it.title));
-    var s = document.createElement("small");
-    s.appendChild(document.createTextNode(it.date ? fmt(it.date) : ""));
+    s = document.createElement("small");
+    s.appendChild(document.createTextNode(info(it)));
     b.appendChild(s);
     b.onclick = (function (x) { return function () { go(x); }; })(it);
     box.appendChild(b);
   }
   if (!n) msg(items.length ? "No matches." : "Nothing here yet.");
-  if (nextLink) {
-    var m = document.createElement("button");
-    m.className = "item"; m.appendChild(document.createTextNode("Load more"));
-    m.onclick = function () { load(nextLink, "pages", true); };
-    box.appendChild(m);
-  }
 }
-
 function crumb() {
   var t = [];
   for (var i = 0; i < stack.length; i++) t.push(stack[i].title);
   $("crumb").textContent = t.length ? t.join(" / ") : "Notebooks";
 }
-
-function load(url, kind, append) {
-  show("list");
-  if (!append) { items = []; msg("Loading..."); $("q").value = ""; }
-  var key = "L:" + url;
-  function apply(data) {
-    nextLink = data["@odata.nextLink"] || null;
-    var v = data.value || [];
-    for (var i = 0; i < v.length; i++)
-      items.push({ kind: kind, id: v[i].id, title: v[i].displayName || v[i].title || "(untitled)", date: v[i].lastModifiedDateTime });
-    render($("q").value);
-  }
-  cget(key, function (cached) {
-    if (cached && !append) apply(cached);
-    getJson(url, function (err, data) {
-      if (err !== null) { if (!cached) msg("Could not load (error " + err + "). Check your connection."); return; }
-      cset(key, data);
-      if (!append) items = [];
-      apply(data);
-    });
-  });
-}
-
+function setItems(a) { items = a; show("list"); $("q").value = ""; render(""); window.scrollTo(0, 0); }
 function openLevel(it) {
-  if (it.kind === "notebooks") load(GRAPH + "notebooks/" + it.id + "/sections?$select=id,displayName,lastModifiedDateTime", "sections");
-  else if (it.kind === "sections") load(GRAPH + "sections/" + it.id + "/pages?$select=id,title,lastModifiedDateTime&$orderby=lastModifiedDateTime%20desc&$top=50", "pages");
+  if (!idx) return;
+  if (it.kind === "notebooks") setItems(idx.sec[it.id] || []);
+  else if (it.kind === "sections") setItems(idx.pg[it.id] || []);
   else openPage(it);
 }
-function listFor(p) { // the list that is shown when you are "inside" p (null = top level)
-  if (!p) load(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime", "notebooks");
-  else openLevel(p);
-}
-function anim(c) { var m = $("main"); m.className = ""; void m.offsetWidth; m.className = c; }
+function listFor(p) { if (!p) setItems(idx ? idx.nb : []); else openLevel(p); }
+function anim() { var m = $("main"); m.className = ""; void m.offsetWidth; m.className = "fd"; }
 
+/* Navigation: every step bumps navId so late async results can never draw over the current view */
 function enter(it, push) {
-  stack.push(it); crumb();
+  navId++; stack.push(it); crumb();
   if (push) { try { history.pushState({ lvl: stack.length }, "", REDIRECT); } catch (e) {} }
-  anim("inL");
-  openLevel(it);
+  anim(); openLevel(it);
 }
-function go(it) { fwd = []; enter(it, true); }   // a fresh tap clears the forward stack
-
-function leave() {                                  // one level up
+function go(it) { fwd = []; enter(it, true); }
+function leave() {
   var it = stack.pop();
   if (!it) return;
-  fwd.push(it); crumb(); anim("inR");
+  navId++; fwd.push(it); crumb(); anim();
   listFor(stack[stack.length - 1]);
 }
 function navBack() {
   if (!stack.length) return;
-  if (history.state && history.state.lvl === stack.length) history.back(); // popstate does the work
+  if (history.state && history.state.lvl === stack.length) history.back();
   else leave();
 }
-function navForward() {
-  if (fwd.length) enter(fwd.pop(), true);
-}
-window.addEventListener("popstate", function (e) {   // phone back button / browser back-forward
+function navForward() { if (fwd.length) enter(fwd.pop(), true); }
+window.addEventListener("popstate", function (e) {
   var lvl = (e.state && e.state.lvl) || 0;
   if (lvl < stack.length) leave();
   else if (lvl > stack.length && fwd.length) enter(fwd.pop(), false);
 }, false);
 
-/* ---------- Page viewer ---------- */
+/* ---------- Page rendering ---------- */
+var rules = parseInt(lget("rules"), 10) || 0;
+function rcls() { return rules === 1 ? "rl1" : (rules === 2 ? "rl2" : ""); }
+function rlabel() { $("rl").textContent = "Lines: " + ["Off", "Ruled", "Grid"][rules]; }
+
 function clean(html) {
-  var doc = new DOMParser().parseFromString(html, "text/html");
-  var bad = doc.querySelectorAll("script,iframe,object,embed,link,meta");
-  for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
-  var all = doc.body.querySelectorAll("*");
-  for (var j = 0; j < all.length; j++) {
-    var a = all[j].attributes;
-    for (var k = a.length - 1; k >= 0; k--)
-      if (/^on/i.test(a[k].name)) all[j].removeAttribute(a[k].name);
+  var doc = new DOMParser().parseFromString(html, "text/html"), l, i, o, a, u;
+  l = doc.querySelectorAll("script,link,meta,style,embed");
+  for (i = 0; i < l.length; i++) l[i].parentNode.removeChild(l[i]);
+  l = doc.querySelectorAll("object");               // file attachments
+  for (i = 0; i < l.length; i++) {
+    o = l[i];
+    if (o.getAttribute("data-attachment") && o.getAttribute("data")) {
+      a = doc.createElement("a"); a.className = "att"; a.href = "#";
+      a.setAttribute("data-u", o.getAttribute("data")); a.setAttribute("data-n", o.getAttribute("data-attachment"));
+      a.appendChild(doc.createTextNode("\uD83D\uDCCE " + o.getAttribute("data-attachment")));
+      o.parentNode.replaceChild(a, o);
+    } else o.parentNode.removeChild(o);
+  }
+  l = doc.querySelectorAll("iframe");               // embedded videos / web content
+  for (i = 0; i < l.length; i++) {
+    o = l[i]; u = o.getAttribute("data-original-src") || o.getAttribute("src") || "";
+    if (/^https?:/i.test(u)) {
+      a = doc.createElement("a"); a.className = "vid"; a.href = u;
+      a.appendChild(doc.createTextNode("\u25B6 " + u.replace(/^https?:\/\//i, "").slice(0, 60)));
+      o.parentNode.replaceChild(a, o);
+    } else o.parentNode.removeChild(o);
+  }
+  l = doc.body.querySelectorAll("*");
+  for (i = 0; i < l.length; i++) {
+    var at = l[i].attributes, k;
+    for (k = at.length - 1; k >= 0; k--) if (/^on/i.test(at[k].name)) l[i].removeAttribute(at[k].name);
+    if (l[i].tagName === "A") {
+      u = l[i].getAttribute("href") || "";
+      if (/^\s*javascript:/i.test(u)) l[i].removeAttribute("href");
+      else if (/^https?:/i.test(u)) { l[i].setAttribute("target", "_blank"); l[i].setAttribute("rel", "noopener"); }
+    }
   }
   return doc.body.innerHTML;
 }
-
 function loadImages(root) {
-  var imgs = root.getElementsByTagName("img"), q = [];
-  for (var i = 0; i < imgs.length; i++) {
+  var imgs = root.getElementsByTagName("img"), q = [], i;
+  for (i = 0; i < imgs.length; i++) {
     var u = imgs[i].getAttribute("data-fullres-src") || imgs[i].getAttribute("src");
     if (u && u.indexOf("graph.microsoft.com") > -1) q.push([imgs[i], u]);
   }
+  function set(im, b) { im.src = (window.URL || window.webkitURL).createObjectURL(b); }
   function step() {
     var n = q.shift();
     if (!n) return;
-    xhr(n[1], "blob", function (err, blob) {
-      if (!err && blob) n[0].src = (window.URL || window.webkitURL).createObjectURL(blob);
-      step();
+    cget("I:" + n[1], function (b) {
+      if (b) { set(n[0], b); return step(); }
+      xhr(n[1], "blob", function (err, blob) {
+        if (!err && blob) { cset("I:" + n[1], blob); set(n[0], blob); }
+        step();
+      });
     });
   }
-  step(); step(); // two at a time
+  step(); step();
+}
+function download(u, name) {
+  xhr(u, "blob", function (err, b) {
+    if (err !== null || !b) return;
+    if (navigator.msSaveBlob) return navigator.msSaveBlob(b, name);
+    var a = document.createElement("a");
+    a.href = (window.URL || window.webkitURL).createObjectURL(b); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { document.body.removeChild(a); }, 500);
+  });
 }
 
-/* Ink / handwriting / drawings: Graph only sends them as InkML when asked (includeInkML=true),
-   inside a multipart response. We split it and redraw the strokes as an SVG layer. */
+/* Ink: InkML arrives in a multipart response; strokes are redrawn as SVG (pens, highlighters, any colour) */
 function splitMultipart(body, ct) {
   var m = /boundary="?([^";\s]+)"?/i.exec(ct || ""), b = m ? m[1] : null;
   if (!b) {
@@ -458,8 +572,6 @@ function splitMultipart(body, ct) {
   }
   return { h: h || body, i: ink };
 }
-
-/* InkML trace text -> [[x,y],...]. Handles absolute values and the ' and " difference prefixes. */
 function parseTrace(txt) {
   var pts = [], raw = txt.split(","), mode = ["!", "!"], prev = [0, 0], vel = [0, 0];
   for (var i = 0; i < raw.length; i++) {
@@ -479,142 +591,153 @@ function parseTrace(txt) {
   }
   return pts;
 }
-
 function inkToSvg(txt) {
   if (!txt) return "";
   var doc;
   try { doc = new DOMParser().parseFromString(txt, "application/xml"); } catch (e) { return ""; }
-  var SC = 0.0377953;                          // 1 himetric (0.01 mm) in CSS pixels
-  var brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j;
+  var SC = 0.0377953, brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j;
   for (i = 0; i < bl.length; i++) {
     var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
-    var o = { w: 100, c: "#000000", t: 0 }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
+    var o = { w: 100, h: 0, c: "#000000", t: 0, rect: false }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
     for (j = 0; j < pr.length; j++) {
       var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value");
       if (n === "width") o.w = parseFloat(v) || 100;
+      else if (n === "height") o.h = parseFloat(v) || 0;
       else if (n === "color" && /^#[0-9a-fA-F]{3,8}$/.test(v)) o.c = v;
       else if (n === "transparency") o.t = parseFloat(v) || 0;
+      else if (n === "tip" && /rect/i.test(v)) o.rect = true;
     }
     brushes[id] = o;
   }
-  var tr = doc.getElementsByTagNameNS("*", "trace"), paths = "", maxX = 0, maxY = 0;
+  var tr = doc.getElementsByTagNameNS("*", "trace"), pen = "", hl = "", maxX = 0, maxY = 0;
   for (i = 0; i < tr.length; i++) {
     var pts = parseTrace(tr[i].textContent || "");
     if (!pts.length) continue;
     var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
-    var br = brushes[ref.replace("#", "")] || { w: 100, c: "#000000", t: 0 };
-    var d = "";
+    var br = brushes[ref.replace("#", "")] || { w: 100, h: 0, c: "#000000", t: 0, rect: false };
+    var isHl = br.t > 0 || br.rect, d = "", x, y, px = [], k;
     for (j = 0; j < pts.length; j++) {
-      var x = pts[j][0] * SC, y = pts[j][1] * SC;
+      x = pts[j][0] * SC; y = pts[j][1] * SC;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
-      d += (j ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+      px.push([x, y]);
     }
-    if (pts.length === 1) d += "l0 0";
+    d = "M" + px[0][0].toFixed(1) + " " + px[0][1].toFixed(1);
+    if (px.length === 1) d += "l0 0";
+    else if (px.length < 3) d += "L" + px[1][0].toFixed(1) + " " + px[1][1].toFixed(1);
+    else {
+      for (k = 1; k < px.length - 1; k++)
+        d += "Q" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1) + " " + ((px[k][0] + px[k + 1][0]) / 2).toFixed(1) + " " + ((px[k][1] + px[k + 1][1]) / 2).toFixed(1);
+      d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
+    }
     var op = 1 - Math.min(255, Math.max(0, br.t)) / 255;
-    paths += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w * SC).toFixed(1) +
-      '" stroke-opacity="' + op.toFixed(2) + '"/>';
+    if (isHl && br.t === 0) op = 0.5;
+    var wd = Math.max(1, (isHl ? Math.max(br.w, br.h) : br.w) * SC);
+    var p = '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + wd.toFixed(1) + '" stroke-opacity="' + op.toFixed(2) + '"/>';
+    if (isHl) hl += p; else pen += p;
   }
-  if (!paths) return "";
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(maxX + 24) + '" height="' + Math.ceil(maxY + 24) +
-    '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' + paths + "</svg>";
+  if (!pen && !hl) return "";
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(maxX + 30) + '" height="' + Math.ceil(maxY + 30) +
+    '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none" stroke-linejoin="round">' +
+    '<g stroke-linecap="butt" style="mix-blend-mode:multiply">' + hl + '</g><g stroke-linecap="round">' + pen + "</g></svg>";
 }
-
 function fetchPage(it, cb) {
   var base = GRAPH + "pages/" + it.id + "/content";
   xhr(base + "?includeInkML=true", "text", function (err, body, x) {
-    if (err !== null) {                       // if the ink option is refused, fall back to plain content
-      return xhr(base, "text", function (e2, html) { cb(e2, e2 === null ? { h: html, i: "" } : null); });
-    }
+    if (err !== null && err !== 0) return xhr(base, "text", function (e2, html) { cb(e2, e2 === null ? { h: html, i: "" } : null); });
+    if (err !== null) return cb(err);
     cb(null, splitMultipart(body, x.getResponseHeader("Content-Type")));
   });
 }
-
 function openPage(it) {
   show("page");
-  var box = $("page");
+  var my = navId, box = $("page");
   box.innerHTML = '<div class="msg">Loading page...</div>';
   var key = "P2:" + it.id + ":" + it.date;
   function paint(d) {
+    if (my !== navId) return;
     box.innerHTML = clean(d.h) + inkToSvg(d.i);
     loadImages(box);
-    window.scrollTo(0, 0); box.scrollTop = 0; box.scrollLeft = 0;
+    box.scrollTop = 0; box.scrollLeft = 0;
   }
   cget(key, function (c) {
+    if (my !== navId) return;
     if (c) return paint(c);
     fetchPage(it, function (err, d) {
-      if (err !== null) { box.innerHTML = '<div class="msg">Could not open this page (error ' + err + ').</div>'; return; }
-      cset(key, d);
-      paint(d);
+      if (my !== navId) return;
+      if (err !== null) {
+        box.innerHTML = '<div class="msg">' + (err === 0 ? "You are offline and this page was not downloaded yet." : "Could not open this page (error " + err + ").") + "</div>";
+        return;
+      }
+      cset(key, d); paint(d);
     });
   });
 }
 
 /* ---------- Boot ---------- */
+function startSync() {
+  cget("idx", function (c) {
+    idx = c; show("sync");
+    $("open").className = idx ? "" : "hidden";
+    prog("Syncing...", 2);
+    doSync();
+  });
+}
 function init() {
-  if (CLIENT_ID.indexOf("PASTE") === 0) { showLogin(); return; }
   handleRedirect(function () {
     ensureToken(function (ok) {
-      if (ok) {                         // signed in: go straight to the notebook list
-        stack = []; crumb();
-        load(GRAPH + "notebooks?$select=id,displayName,lastModifiedDateTime", "notebooks");
-      } else if (lget("hs")) {          // had a session before: try a silent, no-UI sign-in
-        ldel("hs");                     // cleared first so a failure can never loop
-        signIn(true);
-      } else {
-        showLogin();
-      }
+      if (ok) startSync();
+      else if (lget("rt")) {            // offline: open the saved copy
+        cget("idx", function (c) { if (c) { idx = c; startApp(); } else showLogin(); });
+      } else if (lget("hs")) { ldel("hs"); signIn(true); }
+      else showLogin();
     });
   });
 }
-
-$("in").onclick = function () {
-  if (CLIENT_ID.indexOf("PASTE") === 0) { $("lmsg").textContent = "Sign-in isn't set up yet: CLIENT_ID at the top of this file is still the placeholder."; return; }
-  signIn(false);
-};
+$("in").onclick = function () { signIn(false); };
 $("out").onclick = signOut;
 $("back").onclick = navBack;
 $("fwd").onclick = navForward;
+$("open").onclick = function () { if (idx && !appOpen) startApp(); };
+$("retry").onclick = function () { doSync(); };
+$("sy").onclick = function () { if (!syncing) doSync(); };
+$("stop").onclick = function () { syncGen++; syncing = false; $("st").className = "hidden"; };
 $("q").oninput = function () { render(this.value); };
+$("rl").onclick = function () { rules = (rules + 1) % 3; lset("rules", String(rules)); rlabel(); $("page").className = rcls(); };
+$("page").onclick = function (e) {
+  var a = e.target;
+  while (a && a !== this && !(a.getAttribute && a.getAttribute("data-u"))) a = a.parentNode;
+  if (a && a !== this) { e.preventDefault(); download(a.getAttribute("data-u"), a.getAttribute("data-n")); }
+};
+rlabel();
 
-/* ---------- Move left/right: swipe (touch), right-click and keys (PC) ---------- */
+/* ---------- Gestures: edge swipes only, so scrolling can never navigate by accident ---------- */
 function isField(el) { return /^(INPUT|TEXTAREA)$/.test(el.tagName); }
-function xScrollable(el) {            // don't steal swipes meant for scrolling a wide table
-  while (el && el !== document.body && el.nodeType === 1) {
-    if (el.scrollWidth > el.clientWidth + 2) {
-      var ov = window.getComputedStyle(el).overflowX;
-      if (ov === "auto" || ov === "scroll") return true;
-    }
-    el = el.parentNode;
-  }
-  return false;
-}
 var tx = 0, ty = 0, tt = 0, tok = false, lastTouch = 0;
 document.addEventListener("touchstart", function (e) {
-  var t = e.touches[0];
+  var t = e.touches[0], w = window.innerWidth || 360;
   lastTouch = new Date().getTime();
-  var edge = t.clientX < 28 || t.clientX > (window.innerWidth || 360) - 28;
-  tok = e.touches.length === 1 && !isField(e.target) && (edge || !xScrollable(e.target));
+  tok = e.touches.length === 1 && !isField(e.target) && (t.clientX < 26 || t.clientX > w - 26);
   tx = t.clientX; ty = t.clientY; tt = lastTouch;
 }, false);
 document.addEventListener("touchend", function (e) {
   if (!tok) return;
   tok = false;
   var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
-  if (new Date().getTime() - tt > 800 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-  if (dx > 0) navBack(); else navForward();       // swipe right = back, swipe left = forward
+  if (new Date().getTime() - tt > 600 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+  if (dx > 0) navBack(); else navForward();
 }, false);
 var pan = null;
 function recentTouch() { return new Date().getTime() - lastTouch < 2000; }
 document.addEventListener("contextmenu", function (e) {
   if (recentTouch() || isField(e.target) || $("login").className === "") return;
-  e.preventDefault();                                     // no browser menu: right button is for moving
+  e.preventDefault();
 }, false);
 document.addEventListener("mousedown", function (e) {
   if (e.button !== 2 || recentTouch() || isField(e.target) || $("login").className === "") return;
   var pg = $("page");
   e.preventDefault();
-  pan = { x: e.clientX, y: e.clientY, moved: false, pg: pg.className === "" ? pg : null,
+  pan = { x: e.clientX, y: e.clientY, moved: false, pg: pg.className.indexOf("hidden") < 0 ? pg : null,
           sl: pg.scrollLeft, st: pg.scrollTop, wx: window.pageXOffset, wy: window.pageYOffset };
 }, false);
 document.addEventListener("mousemove", function (e) {
@@ -626,31 +749,24 @@ document.addEventListener("mousemove", function (e) {
   else window.scrollTo(pan.wx - dx, pan.wy - dy);
 }, false);
 document.addEventListener("mouseup", function (e) {
-  if (e.button === 2 && pan) {
-    var click = !pan.moved;
-    pan = null;
-    document.body.className = "";
-    if (click) navBack();                                 // right-click without dragging = back
-  } else if (e.button === 3) { e.preventDefault(); navBack(); }
-  else if (e.button === 4) { e.preventDefault(); navForward(); }
+  if (e.button === 2 && pan) { pan = null; document.body.className = ""; }
 }, false);
 document.addEventListener("keydown", function (e) {
-  if (isField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.keyCode === 37) navBack();
-  else if (e.keyCode === 39) navForward();
+  if (isField(e.target) || e.ctrlKey || e.metaKey || !e.altKey) return;
+  if (e.keyCode === 37) navBack(); else if (e.keyCode === 39) navForward();
 }, false);
 $("hint").textContent = ("ontouchstart" in window)
-  ? "Drag to move around. Swipe right to go back, swipe left to go forward."
-  : "Hold right-click and drag to move around. Right-click without dragging goes back.";
+  ? "Drag to move around. Swipe in from the left edge to go back, from the right edge to go forward."
+  : "Hold right-click and drag to move around. Alt+Left / Alt+Right or the mouse side buttons go back / forward.";
 
-/* ---------- Theme: Auto (follows the device) / Light / Dark ---------- */
+/* ---------- Theme: Auto / Light / Dark ---------- */
 var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 var mode = lget("theme") || "auto";
 function applyTheme() {
   var dark = mode === "dark" || (mode === "auto" && mq && mq.matches);
   document.documentElement.className = dark ? "dark" : "";
   $("theme").textContent = mode === "auto" ? "Auto" : (dark ? "Dark" : "Light");
-  $("tc").setAttribute("content", dark ? "#181c20" : "#ffffff");
+  $("tc").setAttribute("content", dark ? "#15171c" : "#ffffff");
 }
 $("theme").onclick = function () {
   mode = mode === "auto" ? "light" : (mode === "light" ? "dark" : "auto");

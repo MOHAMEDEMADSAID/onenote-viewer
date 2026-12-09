@@ -277,7 +277,7 @@ function xhr(url, type, cb, retried) {
     if (type) x.responseType = type;
     x.onload = function () {
       if (x.status === 401 && !retried) { token = null; return xhr(url, type, cb, true); }
-      if (x.status >= 200 && x.status < 300) cb(null, x.response);
+      if (x.status >= 200 && x.status < 300) cb(null, x.response, x);
       else cb(x.status);
     };
     x.onerror = function () { cb(0); };
@@ -438,18 +438,114 @@ function loadImages(root) {
   step(); step(); // two at a time
 }
 
+/* Ink / handwriting / drawings: Graph only sends them as InkML when asked (includeInkML=true),
+   inside a multipart response. We split it and redraw the strokes as an SVG layer. */
+function splitMultipart(body, ct) {
+  var m = /boundary="?([^";\s]+)"?/i.exec(ct || ""), b = m ? m[1] : null;
+  if (!b) {
+    var first = body.replace(/^\s+/, "").split(/\r?\n/)[0];
+    if (first.indexOf("--") === 0 && first.length > 4 && first.indexOf("<") < 0) b = first.slice(2).replace(/\s+$/, "");
+  }
+  if (!b) return { h: body, i: "" };
+  var parts = body.split("--" + b), h = "", ink = "";
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i], k = part.search(/\r?\n\r?\n/);
+    if (k < 0) continue;
+    var head = part.slice(0, k);
+    var content = part.slice(k).replace(/^\r?\n\r?\n/, "").replace(/\r?\n$/, "");
+    if (/inkml/i.test(head)) ink = content;
+    else if (!h && /text\/html|presentation/i.test(head)) h = content;
+  }
+  return { h: h || body, i: ink };
+}
+
+/* InkML trace text -> [[x,y],...]. Handles absolute values and the ' and " difference prefixes. */
+function parseTrace(txt) {
+  var pts = [], raw = txt.split(","), mode = ["!", "!"], prev = [0, 0], vel = [0, 0];
+  for (var i = 0; i < raw.length; i++) {
+    var comps = raw[i].replace(/^\s+|\s+$/g, "").split(/\s+/), val = [0, 0], ok = true;
+    for (var c = 0; c < 2; c++) {
+      var t = comps[c] || "";
+      var ch = t.charAt(0);
+      if (ch === "!" || ch === "'" || ch === '"') { mode[c] = ch; t = t.slice(1); }
+      var v = parseFloat(t);
+      if (isNaN(v)) { ok = false; break; }
+      if (mode[c] === "!") { val[c] = v; vel[c] = 0; }
+      else if (mode[c] === "'") { vel[c] = v; val[c] = prev[c] + v; }
+      else { vel[c] += v; val[c] = prev[c] + vel[c]; }
+      prev[c] = val[c];
+    }
+    if (ok) pts.push(val);
+  }
+  return pts;
+}
+
+function inkToSvg(txt) {
+  if (!txt) return "";
+  var doc;
+  try { doc = new DOMParser().parseFromString(txt, "application/xml"); } catch (e) { return ""; }
+  var SC = 0.0377953;                          // 1 himetric (0.01 mm) in CSS pixels
+  var brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j;
+  for (i = 0; i < bl.length; i++) {
+    var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
+    var o = { w: 100, c: "#000000", t: 0 }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
+    for (j = 0; j < pr.length; j++) {
+      var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value");
+      if (n === "width") o.w = parseFloat(v) || 100;
+      else if (n === "color" && /^#[0-9a-fA-F]{3,8}$/.test(v)) o.c = v;
+      else if (n === "transparency") o.t = parseFloat(v) || 0;
+    }
+    brushes[id] = o;
+  }
+  var tr = doc.getElementsByTagNameNS("*", "trace"), paths = "", maxX = 0, maxY = 0;
+  for (i = 0; i < tr.length; i++) {
+    var pts = parseTrace(tr[i].textContent || "");
+    if (!pts.length) continue;
+    var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
+    var br = brushes[ref.replace("#", "")] || { w: 100, c: "#000000", t: 0 };
+    var d = "";
+    for (j = 0; j < pts.length; j++) {
+      var x = pts[j][0] * SC, y = pts[j][1] * SC;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      d += (j ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    }
+    if (pts.length === 1) d += "l0 0";
+    var op = 1 - Math.min(255, Math.max(0, br.t)) / 255;
+    paths += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w * SC).toFixed(1) +
+      '" stroke-opacity="' + op.toFixed(2) + '"/>';
+  }
+  if (!paths) return "";
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(maxX + 24) + '" height="' + Math.ceil(maxY + 24) +
+    '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' + paths + "</svg>";
+}
+
+function fetchPage(it, cb) {
+  var base = GRAPH + "pages/" + it.id + "/content";
+  xhr(base + "?includeInkML=true", "text", function (err, body, x) {
+    if (err !== null) {                       // if the ink option is refused, fall back to plain content
+      return xhr(base, "text", function (e2, html) { cb(e2, e2 === null ? { h: html, i: "" } : null); });
+    }
+    cb(null, splitMultipart(body, x.getResponseHeader("Content-Type")));
+  });
+}
+
 function openPage(it) {
   show("page");
   var box = $("page");
   box.innerHTML = '<div class="msg">Loading page...</div>';
-  var key = "P:" + it.id + ":" + it.date;
-  function paint(html) { box.innerHTML = clean(html); loadImages(box); window.scrollTo(0, 0); box.scrollTop = 0; box.scrollLeft = 0; }
+  var key = "P2:" + it.id + ":" + it.date;
+  function paint(d) {
+    box.innerHTML = clean(d.h) + inkToSvg(d.i);
+    loadImages(box);
+    window.scrollTo(0, 0); box.scrollTop = 0; box.scrollLeft = 0;
+  }
   cget(key, function (c) {
     if (c) return paint(c);
-    xhr(GRAPH + "pages/" + it.id + "/content", "text", function (err, html) {
+    fetchPage(it, function (err, d) {
       if (err !== null) { box.innerHTML = '<div class="msg">Could not open this page (error ' + err + ').</div>'; return; }
-      cset(key, html);
-      paint(html);
+      cset(key, d);
+      paint(d);
     });
   });
 }

@@ -5,6 +5,9 @@
 <title>OneNote Viewer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" id="tc" content="#ffffff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400;1,700&family=Caladea:ital,wght@0,400;0,700;1,400;1,700&display=swap">
 <style>
 :root{--bg:#f4f2ec;--fg:#1d2327;--mut:#6b7378;--card:#fff;--line:#dcd8cd;--acc:#7a3b8f;--rule:#bcd0e6}
 html.dark{--bg:#0c0d10;--fg:#e8eaed;--mut:#8b929a;--card:#15171c;--line:#252932;--acc:#b794f6;color-scheme:dark}
@@ -68,6 +71,9 @@ button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #page img{opacity:0;transition:opacity .25s}
 #page img.ld{opacity:1}
 html.dark #page svg.keep{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.075);filter:invert(1) hue-rotate(180deg) brightness(1.075)}
+#page{font:16px/1.45 Calibri,Carlito,"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%;text-rendering:optimizeLegibility}
+#page p,#page li,#page h1,#page h2,#page h3,#page h4,#page h5,#page h6{unicode-bidi:plaintext}
+#page pre,#page code{font-family:"Liberation Mono",Consolas,"Courier New",monospace}
 .hidden{display:none!important}
 </style>
 </head>
@@ -503,6 +509,20 @@ var rules = parseInt(lget("rules"), 10) || 0;
 function rcls() { return rules === 1 ? "rl1" : (rules === 2 ? "rl2" : ""); }
 function rlabel() { $("rl").textContent = "Lines: " + ["Off", "Ruled", "Grid"][rules]; }
 
+/* Keep the page's own fonts; add metric-compatible and generic fallbacks so text lays out the same where the font is missing */
+function fontStack(v) {
+  var low = v.toLowerCase(), g;
+  if (/consolas|courier|mono|lucida console|menlo/.test(low)) g = '"Liberation Mono","Courier New",monospace';
+  else if (/cambria|georgia|times|garamond|palatino|book antiqua|serif/.test(low) && !/sans/.test(low))
+    g = (/cambria/.test(low) ? "Caladea," : "") + '"Liberation Serif",Georgia,serif';
+  else g = (/calibri/.test(low) ? "Carlito," : "") + '"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif';
+  return v.replace(/\s+$/, "") + "," + g;
+}
+function fixStyle(st) {
+  if (!st) return st;
+  st = st.replace(/url\s*\(|expression\s*\(|javascript:/ig, "x(");
+  return st.replace(/font-family\s*:\s*([^;]+)/ig, function (m, v) { return "font-family:" + fontStack(v); });
+}
 function clean(html) {
   var doc = new DOMParser().parseFromString(html, "text/html"), l, i, o, a, u;
   l = doc.querySelectorAll("script,link,meta,style,embed");
@@ -535,13 +555,15 @@ function clean(html) {
   for (i = 0; i < l.length; i++) {
     var at = l[i].attributes, k;
     for (k = at.length - 1; k >= 0; k--) if (/^on/i.test(at[k].name)) l[i].removeAttribute(at[k].name);
+    if (l[i].getAttribute("style")) l[i].setAttribute("style", fixStyle(l[i].getAttribute("style")));
     if (l[i].tagName === "A") {
       u = l[i].getAttribute("href") || "";
       if (/^\s*javascript:/i.test(u)) l[i].removeAttribute("href");
       else if (/^https?:/i.test(u)) { l[i].setAttribute("target", "_blank"); l[i].setAttribute("rel", "noopener"); }
     }
   }
-  return doc.body.innerHTML;
+  var bs = fixStyle(doc.body.getAttribute("style") || "");   // page-wide default font/size lives on <body>
+  return bs ? '<div style="' + bs.replace(/"/g, "&quot;") + '">' + doc.body.innerHTML + "</div>" : doc.body.innerHTML;
 }
 function loadImages(root) {
   var imgs = root.getElementsByTagName("img"), q = [], i;
@@ -721,6 +743,7 @@ function openPage(it) {
     loadImages(box);
     box.scrollTop = 0; box.scrollLeft = 0;
     padPage(); padSoon();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(padSoon);
   }
   cget(key, function (c) {
     if (my !== navId) return;

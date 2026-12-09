@@ -21,11 +21,18 @@ main{padding:104px 10px 40px;max-width:760px;margin:0 auto}
 .msg{padding:30px 10px;text-align:center;color:var(--mut)}
 #login{padding:90px 20px;text-align:center}
 #login button{font:inherit;background:#fff;color:#5e5e5e;border:1px solid #8c8c8c;border-radius:2px;padding:12px 22px;font-family:"Segoe UI",Arial,sans-serif;font-weight:600}
-#page{background:var(--card);padding:12px;border-radius:4px;overflow-x:auto;word-wrap:break-word}
+#page{position:relative;background:var(--card);padding:12px;border-radius:4px;overflow:auto;-webkit-overflow-scrolling:touch;word-wrap:break-word}
 #page img{max-width:100%;height:auto}
 #page table{border-collapse:collapse}
 #page td,#page th{border:1px solid var(--line);padding:3px 6px}
 header,.item,#page,#q{transition:background-color .2s,border-color .2s,color .2s}
+::-webkit-scrollbar{width:22px;height:22px}
+::-webkit-scrollbar-track{background:var(--line)}
+::-webkit-scrollbar-thumb{background:var(--acc);border:4px solid var(--line);border-radius:12px;min-height:64px;min-width:64px}
+::-webkit-scrollbar-corner{background:var(--line)}
+html.dark #page::-webkit-scrollbar-track,html.dark #page::-webkit-scrollbar-corner{background:#d5d5d5}
+html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
+body.panning,body.panning *{cursor:-webkit-grabbing!important;cursor:grabbing!important;-webkit-user-select:none;user-select:none}
 .hint{padding:14px 10px;text-align:center;color:var(--mut);font-size:13px}
 @-webkit-keyframes inL{from{-webkit-transform:translateX(40px);opacity:0}to{-webkit-transform:none;opacity:1}}
 @keyframes inL{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
@@ -292,9 +299,18 @@ function show(which) {
   $("bar").className = which === "list" ? "" : "hidden";
   $("back").className = stack.length ? "" : "hidden";
   $("fwd").className = fwd.length ? "" : "hidden";
-  $("hint").className = which === "login" ? "hint hidden" : "hint";
+  $("hint").className = which === "list" ? "hint" : "hint hidden";
+  $("main").style.paddingTop = which === "page" ? "60px" : "";
+  $("main").style.paddingBottom = which === "page" ? "10px" : "";
+  $("main").style.maxWidth = which === "page" ? "none" : "";
+  if (which === "page") fitPage();
   $("out").className = token ? "" : "hidden";
 }
+function fitPage() {
+  var h = (window.innerHeight || 600) - 76;
+  $("page").style.height = (h < 200 ? 200 : h) + "px";
+}
+window.addEventListener("resize", function () { if ($("page").className === "") fitPage(); }, false);
 function fmt(d) { try { return new Date(d).toLocaleDateString(); } catch (e) { return ""; } }
 function msg(t) { $("list").innerHTML = '<div class="msg"></div>'; $("list").firstChild.appendChild(document.createTextNode(t)); }
 
@@ -427,7 +443,7 @@ function openPage(it) {
   var box = $("page");
   box.innerHTML = '<div class="msg">Loading page...</div>';
   var key = "P:" + it.id + ":" + it.date;
-  function paint(html) { box.innerHTML = clean(html); loadImages(box); window.scrollTo(0, 0); }
+  function paint(html) { box.innerHTML = clean(html); loadImages(box); window.scrollTo(0, 0); box.scrollTop = 0; box.scrollLeft = 0; }
   cget(key, function (c) {
     if (c) return paint(c);
     xhr(GRAPH + "pages/" + it.id + "/content", "text", function (err, html) {
@@ -481,7 +497,8 @@ var tx = 0, ty = 0, tt = 0, tok = false, lastTouch = 0;
 document.addEventListener("touchstart", function (e) {
   var t = e.touches[0];
   lastTouch = new Date().getTime();
-  tok = e.touches.length === 1 && !isField(e.target) && !xScrollable(e.target);
+  var edge = t.clientX < 28 || t.clientX > (window.innerWidth || 360) - 28;
+  tok = e.touches.length === 1 && !isField(e.target) && (edge || !xScrollable(e.target));
   tx = t.clientX; ty = t.clientY; tt = lastTouch;
 }, false);
 document.addEventListener("touchend", function (e) {
@@ -491,14 +508,34 @@ document.addEventListener("touchend", function (e) {
   if (new Date().getTime() - tt > 800 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
   if (dx > 0) navBack(); else navForward();       // swipe right = back, swipe left = forward
 }, false);
+var pan = null;
+function recentTouch() { return new Date().getTime() - lastTouch < 2000; }
 document.addEventListener("contextmenu", function (e) {
-  if (new Date().getTime() - lastTouch < 2000) return;   // a long-press on a phone keeps its normal menu
-  if (isField(e.target) || !stack.length) return;
-  e.preventDefault();
-  navBack();                                             // right-click = back
+  if (recentTouch() || isField(e.target) || $("login").className === "") return;
+  e.preventDefault();                                     // no browser menu: right button is for moving
 }, false);
-document.addEventListener("mouseup", function (e) {      // mouse side buttons
-  if (e.button === 3) { e.preventDefault(); navBack(); }
+document.addEventListener("mousedown", function (e) {
+  if (e.button !== 2 || recentTouch() || isField(e.target) || $("login").className === "") return;
+  var pg = $("page");
+  e.preventDefault();
+  pan = { x: e.clientX, y: e.clientY, moved: false, pg: pg.className === "" ? pg : null,
+          sl: pg.scrollLeft, st: pg.scrollTop, wx: window.pageXOffset, wy: window.pageYOffset };
+}, false);
+document.addEventListener("mousemove", function (e) {
+  if (!pan) return;
+  var dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (!pan.moved && Math.abs(dx) + Math.abs(dy) > 4) { pan.moved = true; document.body.className = "panning"; }
+  if (!pan.moved) return;
+  if (pan.pg) { pan.pg.scrollLeft = pan.sl - dx; pan.pg.scrollTop = pan.st - dy; }
+  else window.scrollTo(pan.wx - dx, pan.wy - dy);
+}, false);
+document.addEventListener("mouseup", function (e) {
+  if (e.button === 2 && pan) {
+    var click = !pan.moved;
+    pan = null;
+    document.body.className = "";
+    if (click) navBack();                                 // right-click without dragging = back
+  } else if (e.button === 3) { e.preventDefault(); navBack(); }
   else if (e.button === 4) { e.preventDefault(); navForward(); }
 }, false);
 document.addEventListener("keydown", function (e) {
@@ -507,8 +544,8 @@ document.addEventListener("keydown", function (e) {
   else if (e.keyCode === 39) navForward();
 }, false);
 $("hint").textContent = ("ontouchstart" in window)
-  ? "Swipe right to go back, swipe left to go forward."
-  : "Right-click to go back. Arrow keys, mouse side buttons and the buttons above also work.";
+  ? "Drag to move around. Swipe right to go back, swipe left to go forward."
+  : "Hold right-click and drag to move around. Right-click without dragging goes back.";
 
 /* ---------- Theme: Auto (follows the device) / Light / Dark ---------- */
 var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;

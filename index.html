@@ -64,7 +64,7 @@ html.dark #page::-webkit-scrollbar-track,html.dark #page::-webkit-scrollbar-corn
 html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
 button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .item{content-visibility:auto;contain-intrinsic-size:auto 64px}
-#page{will-change:transform;overscroll-behavior:contain;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+#page{will-change:scroll-position;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior:contain;-webkit-backface-visibility:hidden;backface-visibility:hidden}
 #page img{opacity:0;transition:opacity .25s}
 #page img.ld{opacity:1}
 html.dark #page svg.keep{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.075);filter:invert(1) hue-rotate(180deg) brightness(1.075)}
@@ -545,7 +545,7 @@ function clean(html) {
 }
 function loadImages(root) {
   var imgs = root.getElementsByTagName("img"), q = [], i;
-  function ld() { this.className = "ld"; }
+  function ld() { this.className = "ld"; padSoon(); }
   for (i = 0; i < imgs.length; i++) {
     var im = imgs[i], u = im.getAttribute("data-gsrc");
     im.decoding = "async"; im.onload = im.onerror = ld;
@@ -565,6 +565,17 @@ function loadImages(root) {
   }
   step(); step();
 }
+/* Extra scroll room on every side so the page can always be moved in any direction */
+var pt = null;
+function padPage() {
+  var b = $("page"), e = b.querySelector(".sp2");
+  if (e) b.removeChild(e);
+  if (b.className.indexOf("hidden") >= 0 || !b.clientWidth) return;
+  e = document.createElement("div"); e.className = "sp2";
+  e.style.cssText = "position:absolute;width:1px;height:1px;left:" + (b.scrollWidth + Math.round(b.clientWidth * 0.6)) + "px;top:" + (b.scrollHeight + Math.round(b.clientHeight * 0.4)) + "px";
+  b.appendChild(e);
+}
+function padSoon() { clearTimeout(pt); pt = setTimeout(padPage, 250); }
 function download(u, name) {
   xhr(u, "blob", function (err, b) {
     if (err !== null || !b) return;
@@ -709,6 +720,7 @@ function openPage(it) {
     box.innerHTML = clean(d.h) + inkToSvg(d.i);
     loadImages(box);
     box.scrollTop = 0; box.scrollLeft = 0;
+    padPage(); padSoon();
   }
   cget(key, function (c) {
     if (my !== navId) return;
@@ -810,17 +822,22 @@ document.addEventListener("touchend", function (e) {
   if (new Date().getTime() - tt > 600 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
   if (dx > 0) navBack(); else navForward();
 }, false);
-var pan = null;
+var pan = null, panned = false;
 function recentTouch() { return new Date().getTime() - lastTouch < 2000; }
 document.addEventListener("contextmenu", function (e) {
   if (recentTouch() || isField(e.target) || $("login").className === "") return;
   e.preventDefault();
 }, false);
+/* Mouse: drag on empty page space (left button), middle button or right button pans in any direction.
+   Dragging on text still selects it; the scrollbar still works normally. */
 document.addEventListener("mousedown", function (e) {
-  if (e.button !== 2 || recentTouch() || isField(e.target) || $("login").className === "") return;
-  var pg = $("page");
+  if (recentTouch() || isField(e.target) || $("login").className === "") return;
+  var pg = $("page"), vis = pg.className.indexOf("hidden") < 0, r = pg.getBoundingClientRect(), t = e.target.tagName || "";
+  var inside = vis && e.clientX < r.left + pg.clientWidth && e.clientY < r.top + pg.clientHeight && e.clientX >= r.left && e.clientY >= r.top;
+  var left = e.button === 0 && inside && (e.target === pg || /^(DIV|IMG|SVG|PATH|G)$/i.test(t));
+  if (!(left || e.button === 1 || e.button === 2)) return;
   e.preventDefault();
-  pan = { x: e.clientX, y: e.clientY, moved: false, pg: pg.className.indexOf("hidden") < 0 ? pg : null,
+  pan = { x: e.clientX, y: e.clientY, moved: false, btn: e.button, pg: vis ? pg : null,
           sl: pg.scrollLeft, st: pg.scrollTop, wx: window.pageXOffset, wy: window.pageYOffset };
 }, false);
 document.addEventListener("mousemove", function (e) {
@@ -831,16 +848,21 @@ document.addEventListener("mousemove", function (e) {
   if (pan.pg) { pan.pg.scrollLeft = pan.sl - dx; pan.pg.scrollTop = pan.st - dy; }
   else window.scrollTo(pan.wx - dx, pan.wy - dy);
 }, false);
-document.addEventListener("mouseup", function (e) {
-  if (e.button === 2 && pan) { pan = null; document.body.className = ""; }
-}, false);
+function endPan(e) {
+  if (!pan || (e && e.button !== pan.btn)) return;
+  if (pan.moved) { panned = true; setTimeout(function () { panned = false; }, 60); }
+  pan = null; document.body.className = "";
+}
+document.addEventListener("mouseup", endPan, false);
+window.addEventListener("blur", function () { endPan(null); }, false);
+document.addEventListener("click", function (e) { if (panned) { e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener("keydown", function (e) {
   if (isField(e.target) || e.ctrlKey || e.metaKey || !e.altKey) return;
   if (e.keyCode === 37) navBack(); else if (e.keyCode === 39) navForward();
 }, false);
 $("hint").textContent = ("ontouchstart" in window)
-  ? "Drag to move around. Swipe in from the left edge to go back, from the right edge to go forward."
-  : "Hold right-click and drag to move around. Alt+Left / Alt+Right or the mouse side buttons go back / forward.";
+  ? "Drag in any direction to move around. Swipe in from the left edge to go back, from the right edge to go forward."
+  : "Drag empty space (or hold right-click and drag) to move in any direction. Alt+Left / Alt+Right or the mouse side buttons go back / forward.";
 
 /* ---------- Theme: Auto / Light / Dark ---------- */
 var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;

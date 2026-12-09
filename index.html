@@ -43,6 +43,10 @@ main{padding:104px 10px 70px;max-width:760px;margin:0 auto}
 #page [data-tag*="idea"]::before{content:"\1F4A1 "}
 #page [data-tag*="completed"]::before{content:"\2611 "}
 #page a.att,#page a.vid{display:inline-block;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(122,59,143,.1);color:inherit;text-decoration:none;margin:2px 0}
+#pp{position:fixed;top:56px;right:8px;z-index:7;width:226px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:0 6px 20px rgba(0,0,0,.4);font-size:13px;color:var(--mut)}
+#pp b{display:inline-block;width:36px;height:36px;border-radius:50%;border:3px solid var(--line);margin:3px;cursor:pointer;vertical-align:middle}
+#pp b.on{border-color:var(--acc)}
+#pp input{width:100%;height:36px;margin-top:6px;border:1px solid var(--line);background:none;padding:2px}
 ::-webkit-scrollbar{width:22px;height:22px}
 ::-webkit-scrollbar-track{background:var(--line)}
 ::-webkit-scrollbar-thumb{background:var(--acc);border:4px solid var(--line);border-radius:12px;min-height:64px;min-width:64px}
@@ -66,6 +70,7 @@ html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
   <button id="back" class="hidden">&#8592;</button>
   <button id="fwd" class="hidden">&#8594;</button>
   <div id="crumb">OneNote Viewer</div>
+  <button id="pa" class="hidden">Paper</button>
   <button id="rl" class="hidden">Lines: Off</button>
   <button id="sy" class="hidden" title="Sync now">&#10227;</button>
   <button id="theme">Dark</button>
@@ -91,6 +96,8 @@ html.dark #page::-webkit-scrollbar-thumb{background:#555;border-color:#d5d5d5}
   <div id="hint" class="hint hidden"></div>
 </main>
 <div id="st" class="hidden"><div><span id="stt"></span><div class="pb"><i id="pbi"></i></div></div><button id="stop" title="Stop">&#10005;</button></div>
+
+<div id="pp" class="hidden"></div>
 
 <script>
 /* ---------- CONFIG ---------- */
@@ -409,6 +416,9 @@ function show(w) {
   $("back").className = stack.length && w !== "sync" ? "" : "hidden";
   $("fwd").className = fwd.length && w !== "sync" ? "" : "hidden";
   $("rl").className = w === "page" ? "" : "hidden";
+  $("pa").className = w === "page" ? "" : "hidden";
+  if (w !== "page") $("pp").className = "hidden";
+  applyPaper();
   $("sy").className = w === "list" || w === "page" ? "" : "hidden";
   $("hint").className = w === "list" ? "hint" : "hint hidden";
   $("main").style.paddingTop = w === "page" ? "60px" : "";
@@ -591,6 +601,12 @@ function parseTrace(txt) {
   }
   return pts;
 }
+function unitPx(u) {
+  u = (u || "himetric").toLowerCase();
+  return u === "cm" ? 37.7953 : u === "mm" ? 3.77953 : u === "in" ? 96 : u === "pt" ? 1.3333 : u === "px" ? 1 : 0.0377953;
+}
+/* Brush props per Microsoft's InkML spec: width/height, color, transparency 0-255 (0 = opaque),
+   tip ellipse|rectangle, rasterOp copyPen|maskPen (maskPen = highlighter). */
 function inkToSvg(txt) {
   if (!txt) return "";
   var doc;
@@ -598,24 +614,25 @@ function inkToSvg(txt) {
   var SC = 0.0377953, brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j;
   for (i = 0; i < bl.length; i++) {
     var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
-    var o = { w: 100, h: 0, c: "#000000", t: 0, rect: false }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
+    var o = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
     for (j = 0; j < pr.length; j++) {
-      var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value");
-      if (n === "width") o.w = parseFloat(v) || 100;
-      else if (n === "height") o.h = parseFloat(v) || 0;
-      else if (n === "color" && /^#[0-9a-fA-F]{3,8}$/.test(v)) o.c = v;
+      var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value"), u = unitPx(pr[j].getAttribute("units"));
+      if (n === "width") o.w = (parseFloat(v) || 0) * u;
+      else if (n === "height") o.h = (parseFloat(v) || 0) * u;
+      else if (n === "color" && /^#[0-9a-fA-F]{6,8}$/.test(v)) o.c = v.slice(0, 7);
       else if (n === "transparency") o.t = parseFloat(v) || 0;
-      else if (n === "tip" && /rect/i.test(v)) o.rect = true;
+      else if (n === "tip") o.rect = /rect/i.test(v);
+      else if (n === "rasterOp") o.mask = /mask/i.test(v);
     }
     brushes[id] = o;
   }
-  var tr = doc.getElementsByTagNameNS("*", "trace"), pen = "", hl = "", maxX = 0, maxY = 0;
+  var tr = doc.getElementsByTagNameNS("*", "trace"), pen = "", hl = {}, maxX = 0, maxY = 0, anyHl = false;
   for (i = 0; i < tr.length; i++) {
     var pts = parseTrace(tr[i].textContent || "");
     if (!pts.length) continue;
     var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
-    var br = brushes[ref.replace("#", "")] || { w: 100, h: 0, c: "#000000", t: 0, rect: false };
-    var isHl = br.t > 0 || br.rect, d = "", x, y, px = [], k;
+    var br = brushes[ref.replace("#", "")] || { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false };
+    var isHl = br.mask || br.rect || br.t > 0, px = [], k, x, y, d;
     for (j = 0; j < pts.length; j++) {
       x = pts[j][0] * SC; y = pts[j][1] * SC;
       if (x > maxX) maxX = x;
@@ -631,15 +648,24 @@ function inkToSvg(txt) {
       d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
     }
     var op = 1 - Math.min(255, Math.max(0, br.t)) / 255;
-    if (isHl && br.t === 0) op = 0.5;
-    var wd = Math.max(1, (isHl ? Math.max(br.w, br.h) : br.w) * SC);
-    var p = '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + wd.toFixed(1) + '" stroke-opacity="' + op.toFixed(2) + '"/>';
-    if (isHl) hl += p; else pen += p;
+    if (isHl) {
+      if (!br.mask && br.t === 0) op = 0.5;
+      var cap = br.rect ? "butt" : "round", gk = br.c + "|" + op.toFixed(2) + "|" + cap;
+      anyHl = true;
+      hl[gk] = (hl[gk] || "") + '<path d="' + d + '" stroke-width="' + Math.max(2, br.w, br.h).toFixed(1) + '"/>';
+    } else {
+      pen += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w).toFixed(1) + '" stroke-opacity="' + op.toFixed(2) + '"/>';
+    }
   }
-  if (!pen && !hl) return "";
+  if (!pen && !anyHl) return "";
+  var hs = "", g, p3;
+  for (g in hl) {      // one group per colour: overlapping strokes do not darken each other
+    p3 = g.split("|");
+    hs += '<g stroke="' + p3[0] + '" opacity="' + p3[1] + '" stroke-linecap="' + p3[2] + '">' + hl[g] + "</g>";
+  }
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(maxX + 30) + '" height="' + Math.ceil(maxY + 30) +
     '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none" stroke-linejoin="round">' +
-    '<g stroke-linecap="butt" style="mix-blend-mode:multiply">' + hl + '</g><g stroke-linecap="round">' + pen + "</g></svg>";
+    '<g style="mix-blend-mode:multiply">' + hs + '</g><g stroke-linecap="round">' + pen + "</g></svg>";
 }
 function fetchPage(it, cb) {
   var base = GRAPH + "pages/" + it.id + "/content";
@@ -710,6 +736,38 @@ $("page").onclick = function (e) {
   if (a && a !== this) { e.preventDefault(); download(a.getAttribute("data-u"), a.getAttribute("data-n")); }
 };
 rlabel();
+
+/* ---------- Paper colour (dark mode inverts the page, so pale colours become dark versions) ---------- */
+var PAPER = [["Default", ""], ["White", "#ffffff"], ["Cream", "#fbf3d9"], ["Yellow", "#fff7a6"], ["Green", "#e3f1da"], ["Blue", "#dfeaf7"], ["Pink", "#f8e3ec"], ["Gray", "#d9d9d9"]];
+var paper = lget("paper") || "";
+function applyPaper() { $("page").style.backgroundColor = paper; }
+function setPaper(c) { paper = c; lset("paper", c); applyPaper(); buildPaper(); }
+function buildPaper() {
+  var p = $("pp"), i, b, l, inp;
+  p.innerHTML = "";
+  for (i = 0; i < PAPER.length; i++) {
+    b = document.createElement("b");
+    b.title = PAPER[i][0];
+    b.style.background = PAPER[i][1] || "#e7e5e0";
+    if (PAPER[i][1] === paper) b.className = "on";
+    b.onclick = (function (c) { return function () { setPaper(c); }; })(PAPER[i][1]);
+    p.appendChild(b);
+  }
+  l = document.createElement("div"); l.appendChild(document.createTextNode("Custom colour")); p.appendChild(l);
+  inp = document.createElement("input"); inp.type = "color"; inp.value = /^#[0-9a-f]{6}$/i.test(paper) ? paper : "#ffffff";
+  inp.oninput = function () { paper = this.value; lset("paper", paper); applyPaper(); };
+  p.appendChild(inp);
+}
+$("pa").onclick = function () {
+  var p = $("pp");
+  if (p.className === "") { p.className = "hidden"; return; }
+  buildPaper(); p.className = "";
+};
+document.addEventListener("click", function (e) {
+  var t = e.target;
+  while (t && t !== document) { if (t.id === "pp" || t.id === "pa") return; t = t.parentNode; }
+  $("pp").className = "hidden";
+}, false);
 
 /* ---------- Gestures: edge swipes only, so scrolling can never navigate by accident ---------- */
 function isField(el) { return /^(INPUT|TEXTAREA)$/.test(el.tagName); }

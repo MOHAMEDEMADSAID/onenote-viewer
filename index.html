@@ -33,10 +33,7 @@ main{padding:104px 10px 70px;max-width:760px;margin:0 auto}
 #st{position:fixed;left:10px;right:10px;bottom:10px;z-index:6;max-width:420px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--mut);display:flex;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.35)}
 #st div{flex:1}#st .pb{margin:6px 0 0;height:5px;max-width:none}
 #stop{font:inherit;background:none;border:0;color:var(--mut);font-size:18px;padding:4px 8px}
-#page{position:relative;background-color:var(--card);padding:12px;border-radius:8px;overflow:auto;-webkit-overflow-scrolling:touch;word-wrap:break-word;height:calc(100vh - 76px);height:calc(100dvh - 76px)}
-#page img{max-width:100%;height:auto}
-#page table{border-collapse:collapse}
-#page td,#page th{border:1px solid var(--line);padding:3px 6px}
+#page{position:relative;background-color:#fff;color:#000;padding:12px;border-radius:8px;overflow:auto;-webkit-overflow-scrolling:touch;word-wrap:break-word;height:calc(100vh - 76px);height:calc(100dvh - 76px)}
 #page.rl1{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px);background-attachment:local}
 #page.rl2{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px),repeating-linear-gradient(to right,transparent 0,transparent 27px,var(--rule) 27px,var(--rule) 28px);background-attachment:local}
 #page [data-tag]::before{content:"\25C6 ";color:#7a3b8f}
@@ -58,9 +55,6 @@ body.panning,body.panning *{cursor:-webkit-grabbing!important;cursor:grabbing!im
 .hint{padding:14px 10px;text-align:center;color:var(--mut);font-size:13px}
 @-webkit-keyframes fd{from{opacity:.35}to{opacity:1}}@keyframes fd{from{opacity:.35}to{opacity:1}}
 .fd{-webkit-animation:fd .15s ease-out;animation:fd .15s ease-out}
-html.dark #page{background-color:#e7e5e0;color:#1a1a1a;-webkit-filter:invert(1) hue-rotate(180deg) brightness(.93);filter:invert(1) hue-rotate(180deg) brightness(.93)}
-html.dark #page img{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.075);filter:invert(1) hue-rotate(180deg) brightness(1.075)}
-html.dark #page td,html.dark #page th{border-color:#c9c9c9}
 html.dark #login button,html.dark #sync button{background:#2a2d34;color:#fff;border-color:#555}
 html.dark ::selection{background:#5a3a6a;color:#fff}
 html.dark #page::-webkit-scrollbar-track,html.dark #page::-webkit-scrollbar-corner{background:#d5d5d5}
@@ -70,8 +64,7 @@ button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #page{will-change:scroll-position;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior:contain;-webkit-backface-visibility:hidden;backface-visibility:hidden}
 #page img{opacity:0;transition:opacity .25s}
 #page img.ld{opacity:1}
-html.dark #page svg.keep{-webkit-filter:invert(1) hue-rotate(180deg) brightness(1.075);filter:invert(1) hue-rotate(180deg) brightness(1.075)}
-#page{font:16px/1.45 Calibri,Carlito,"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%;text-rendering:optimizeLegibility}
+#page{font:11pt/normal Calibri,Carlito,"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%;text-rendering:optimizeLegibility}
 #page p,#page li,#page h1,#page h2,#page h3,#page h4,#page h5,#page h6{unicode-bidi:plaintext}
 #page pre,#page code{font-family:"Liberation Mono",Consolas,"Courier New",monospace}
 .hidden{display:none!important}
@@ -628,11 +621,11 @@ function splitMultipart(body, ct) {
   }
   return { h: h || body, i: ink };
 }
-function parseTrace(txt) {
-  var pts = [], raw = txt.split(","), mode = ["!", "!"], prev = [0, 0], vel = [0, 0];
+function parseTrace(txt) {   // channels: X, Y and optionally F (pressure)
+  var pts = [], raw = txt.split(","), mode = ["!", "!", "!"], prev = [0, 0, 0], vel = [0, 0, 0];
   for (var i = 0; i < raw.length; i++) {
-    var comps = raw[i].replace(/^\s+|\s+$/g, "").split(/\s+/), val = [0, 0], ok = true;
-    for (var c = 0; c < 2; c++) {
+    var comps = raw[i].replace(/^\s+|\s+$/g, "").split(/\s+/), val = [0, 0, null], ok = comps.length >= 2, nc = Math.min(3, comps.length);
+    for (var c = 0; c < nc && ok; c++) {
       var t = comps[c] || "";
       var ch = t.charAt(0);
       if (ch === "!" || ch === "'" || ch === '"') { mode[c] = ch; t = t.slice(1); }
@@ -653,14 +646,39 @@ function unitPx(u) {
 }
 /* Brush props per Microsoft's InkML spec: width/height, color, transparency 0-255 (0 = opaque),
    tip ellipse|rectangle, rasterOp copyPen|maskPen (maskPen = highlighter). */
+/* Rules taken from Microsoft's ink docs: coordinates are himetric (0.01 mm); transparency 0 = opaque;
+   when pressure is used, width runs from 50% (light) to 150% (hard) of the brush width. */
+function pressurePath(px, pr, w, fmax) {
+  var L = [], R = [], n = px.length, i, a, b, tx, ty, len, nx, ny, hw, d;
+  for (i = 0; i < n; i++) {
+    a = px[i > 0 ? i - 1 : 0]; b = px[i < n - 1 ? i + 1 : n - 1];
+    tx = b[0] - a[0]; ty = b[1] - a[1]; len = Math.sqrt(tx * tx + ty * ty) || 1;
+    nx = -ty / len; ny = tx / len;
+    hw = w * (0.5 + Math.min(1, Math.max(0, pr[i] / fmax))) / 2;
+    L.push([px[i][0] + nx * hw, px[i][1] + ny * hw]); R.push([px[i][0] - nx * hw, px[i][1] - ny * hw]);
+  }
+  d = "M" + L[0][0].toFixed(1) + " " + L[0][1].toFixed(1);
+  for (i = 1; i < n; i++) d += "L" + L[i][0].toFixed(1) + " " + L[i][1].toFixed(1);
+  for (i = n - 1; i >= 0; i--) d += "L" + R[i][0].toFixed(1) + " " + R[i][1].toFixed(1);
+  d += "Z";
+  var ends = [0, n - 1], e, r;
+  for (e = 0; e < 2; e++) {
+    i = ends[e]; r = Math.max(0.5, w * (0.5 + Math.min(1, Math.max(0, pr[i] / fmax))) / 2);
+    d += "M" + (px[i][0] - r).toFixed(1) + " " + px[i][1].toFixed(1) + "a" + r.toFixed(1) + " " + r.toFixed(1) + " 0 1 0 " + (2 * r).toFixed(1) + " 0a" + r.toFixed(1) + " " + r.toFixed(1) + " 0 1 0 " + (-2 * r).toFixed(1) + " 0Z";
+  }
+  return d;
+}
 function inkToSvg(txt) {
   if (!txt) return "";
   var doc;
   try { doc = new DOMParser().parseFromString(txt, "application/xml"); } catch (e) { return ""; }
-  var SC = 0.0377953, brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j;
+  var SC = 0.0377953, brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j, fmax = 32767;
+  var chs = doc.getElementsByTagNameNS("*", "channel");
+  for (i = 0; i < chs.length; i++) if (chs[i].getAttribute("name") === "F") fmax = parseFloat(chs[i].getAttribute("max")) || 32767;
+  var DEF = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false, fit: false, noop: false, ip: false };
   for (i = 0; i < bl.length; i++) {
     var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
-    var o = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
+    var o = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false, fit: false, noop: false, ip: false }, pr = bl[i].getElementsByTagNameNS("*", "brushProperty");
     for (j = 0; j < pr.length; j++) {
       var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value"), u = unitPx(pr[j].getAttribute("units"));
       if (n === "width") o.w = (parseFloat(v) || 0) * u;
@@ -668,22 +686,30 @@ function inkToSvg(txt) {
       else if (n === "color" && /^#[0-9a-fA-F]{6,8}$/.test(v)) o.c = v.slice(0, 7);
       else if (n === "transparency") o.t = parseFloat(v) || 0;
       else if (n === "tip") o.rect = /rect/i.test(v);
-      else if (n === "rasterOp") o.mask = /mask/i.test(v);
+      else if (n === "rasterOp") { o.mask = /mask/i.test(v); o.noop = /noop|nooperation/i.test(v); }
+      else if (n === "fitToCurve") o.fit = /true/i.test(v);
+      else if (n === "ignorePressure") o.ip = /true/i.test(v);
     }
     brushes[id] = o;
   }
-  var tr = doc.getElementsByTagNameNS("*", "trace"), dark = "", keep = "", hl = {}, maxX = 0, maxY = 0, anyHl = false;
+  var tr = doc.getElementsByTagNameNS("*", "trace"), pen = "", hl = {}, maxX = 0, maxY = 0, anyHl = false;
   for (i = 0; i < tr.length; i++) {
     var pts = parseTrace(tr[i].textContent || "");
     if (!pts.length) continue;
     var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
-    var br = brushes[ref.replace("#", "")] || { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false };
-    var isHl = br.mask || br.t > 0, px = [], k, x, y, d;      // only real highlighters are blended; opaque pens keep their exact colour
+    var br = brushes[ref.replace("#", "")] || DEF;
+    if (br.noop) continue;
+    var isHl = br.mask || br.t > 0 || br.rect, px = [], prs = [], k, x, y, d;   // highlighters (mask pen, transparent or rectangle tip) blend; colour stays exact on white
     for (j = 0; j < pts.length; j++) {
       x = pts[j][0] * SC; y = pts[j][1] * SC;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
-      px.push([x, y]);
+      px.push([x, y]); prs.push(pts[j][2]);
+    }
+    var op = 1 - Math.min(256, Math.max(0, br.t)) / 256;
+    if (!isHl && !br.ip && prs[0] !== null && px.length > 1) {          // pressure-sensitive pen: variable width outline
+      pen += '<path d="' + pressurePath(px, prs, Math.max(1, br.w), fmax) + '" fill="' + br.c + '" fill-opacity="' + op.toFixed(2) + '" stroke="none"/>';
+      continue;
     }
     d = "M" + px[0][0].toFixed(1) + " " + px[0][1].toFixed(1);
     if (px.length === 1) d += "l0 0";
@@ -693,34 +719,29 @@ function inkToSvg(txt) {
         var ax = px[k][0] - px[k - 1][0], ay = px[k][1] - px[k - 1][1], bx = px[k + 1][0] - px[k][0], by = px[k + 1][1] - px[k][1];
         var la = Math.sqrt(ax * ax + ay * ay), lb = Math.sqrt(bx * bx + by * by);
         var cs = la && lb ? (ax * bx + ay * by) / (la * lb) : 1;
-        if (cs < 0.85 || la > 10 || lb > 10) d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
+        if (!br.fit || cs < 0.85 || la > 10 || lb > 10) d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
         else d += "Q" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1) + " " + ((px[k][0] + px[k + 1][0]) / 2).toFixed(1) + " " + ((px[k][1] + px[k + 1][1]) / 2).toFixed(1);
       }
       d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
     }
-    var op = 1 - Math.min(255, Math.max(0, br.t)) / 255, cap = br.rect ? "butt" : "round", jn = br.rect ? "miter" : "round";
+    var cap = br.rect ? "butt" : "round", jn = br.rect ? "miter" : "round";
     if (isHl) {
       var gk = br.c + "|" + op.toFixed(2) + "|" + cap + "|" + jn;
       anyHl = true;
       hl[gk] = (hl[gk] || "") + '<path d="' + d + '" stroke-width="' + Math.max(2, br.w, br.h).toFixed(1) + '"/>';
     } else {
-      var rgb = parseInt(br.c.slice(1), 16), lum = (0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)) / 255;
-      var p = '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w).toFixed(1) + '" stroke-opacity="' + op.toFixed(2) +
-              '" stroke-linecap="' + cap + '" stroke-linejoin="' + jn + '"/>';
-      if (lum < 0.3) dark += p; else keep += p;   // dark ink flips to light in dark mode; coloured ink keeps its real colour
+      pen += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w).toFixed(1) + '" stroke-opacity="' + op.toFixed(2) +
+             '" stroke-linecap="' + cap + '" stroke-linejoin="' + jn + '"/>';
     }
   }
-  if (!dark && !keep && !anyHl) return "";
-  var hs = "", g, p3, W = Math.ceil(maxX + 30), H = Math.ceil(maxY + 30);
+  if (!pen && !anyHl) return "";
+  var hs = "", g, p3;
   for (g in hl) {
     p3 = g.split("|");
     hs += '<g stroke="' + p3[0] + '" opacity="' + p3[1] + '" stroke-linecap="' + p3[2] + '" stroke-linejoin="' + p3[3] + '">' + hl[g] + "</g>";
   }
-  function mk(inner, cls) {
-    return inner ? '<svg class="' + cls + '" xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
-      '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none">' + inner + "</svg>" : "";
-  }
-  return mk('<g style="mix-blend-mode:multiply">' + hs + "</g>" + dark, "ink") + mk(keep, "ink keep");
+  return '<svg class="ink" xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(maxX + 30) + '" height="' + Math.ceil(maxY + 30) +
+    '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none"><g style="mix-blend-mode:multiply">' + hs + "</g>" + pen + "</svg>";
 }
 function fetchPage(it, cb) {
   var base = GRAPH + "pages/" + it.id + "/content";
@@ -808,7 +829,7 @@ function buildPaper() {
   for (i = 0; i < PAPER.length; i++) {
     b = document.createElement("b");
     b.title = PAPER[i][0];
-    b.style.background = PAPER[i][1] || "#e7e5e0";
+    b.style.background = PAPER[i][1] || "#fff";
     if (PAPER[i][1] === paper) b.className = "on";
     b.onclick = (function (c) { return function () { setPaper(c); }; })(PAPER[i][1]);
     p.appendChild(b);

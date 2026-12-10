@@ -589,16 +589,35 @@ function fontStack(v) {
   else g = (/calibri/.test(low) ? "Carlito," : "") + '"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif';
   return v.replace(/\s+$/, "") + "," + g;
 }
+function sanitizeCss(css) {
+  if (!css) return "";
+  return css
+    .replace(/@import\\s+[^;]+;?/ig, "")
+    .replace(/url\\s*\\([^)]*\\)/ig, "none")
+    .replace(/expression\\s*\\([^)]*\\)/ig, "none")
+    .replace(/(?:behavior|-moz-binding)\\s*:[^;}]+;?/ig, "")
+    .replace(/javascript\\s*:/ig, "");
+}
 function fixStyle(st) {
   if (!st) return st;
-  st = st.replace(/url\s*\(|expression\s*\(|javascript:/ig, "x(");
-  return st.replace(/font-family\s*:\s*([^;]+)/ig, function (m, v) { return "font-family:" + fontStack(v); });
+  st = sanitizeCss(st);
+  return st.replace(/font-family\\s*:\\s*([^;]+)/ig, function (m, v) { return "font-family:" + fontStack(v); });
 }
 function clean(html) {
   var doc = new DOMParser().parseFromString(html, "text/html"), l, i, o, a, u;
-  var ttl = (doc.title || "").replace(/^\s+|\s+$/g, ""), cmeta = doc.querySelector('meta[name="created"]'), created = cmeta ? cmeta.getAttribute("content") : "";
-  l = doc.querySelectorAll("script,link,meta,style,embed");
+  var ttl = (doc.title || "").replace(/^\\s+|\\s+$/g, ""), cmeta = doc.querySelector('meta[name="created"]'), created = cmeta ? cmeta.getAttribute("content") : "";
+  /* Keep OneNote's page CSS: it often contains absolute positioning and sizing
+     rules needed to align text containers and pictures. Strip active/external
+     resources, but preserve sanitized inline stylesheets. */
+  l = doc.querySelectorAll("script,link,meta,embed");
   for (i = 0; i < l.length; i++) l[i].parentNode.removeChild(l[i]);
+  var pageCss = "";
+  l = doc.querySelectorAll("style");
+  for (i = 0; i < l.length; i++) {
+    var safeCss = sanitizeCss(l[i].textContent || "").replace(/<\/style/ig, "");
+    if (safeCss.replace(/\s/g, "")) pageCss += safeCss + "\n";
+    l[i].parentNode.removeChild(l[i]);
+  }
   l = doc.querySelectorAll("object");               // file attachments
   for (i = 0; i < l.length; i++) {
     o = l[i];
@@ -639,7 +658,8 @@ function clean(html) {
   var head = "", cd = created ? new Date(created) : null, ds = "";
   if (cd && !isNaN(cd.getTime())) ds = esc(cd.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })) + "<br>" + esc(cd.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
   if (ttl || ds) head = '<div class="ptitle"><div class="pt1">' + esc(ttl) + '</div><div class="pt2">' + ds + "</div></div>";
-  return head + (bs ? '<div style="' + bs.replace(/"/g, "&quot;") + '">' + doc.body.innerHTML + "</div>" : doc.body.innerHTML);
+  return (pageCss ? "<style>" + pageCss + "</style>" : "") + head +
+    (bs ? '<div style="' + bs.replace(/"/g, "&quot;") + '">' + doc.body.innerHTML + "</div>" : doc.body.innerHTML);
 }
 function loadImages(root) {
   var imgs = root.getElementsByTagName("img"), q = [], i;
@@ -962,22 +982,27 @@ function splitMultipart(body, ct) {
   }
   return { h: h || body, i: ink };
 }
-function parseTrace(txt) {   // channels: X, Y and optionally F (pressure)
-  var pts = [], raw = txt.split(","), mode = ["!", "!", "!"], prev = [0, 0, 0], vel = [0, 0, 0];
+function parseTrace(txt, channelMap) {
+  /* InkML channel order is declared by traceFormat; pressure is not always
+     the third value. Decode all channels, then select X, Y and F. */
+  channelMap = channelMap || { x: 0, y: 1, f: -1 };
+  var pts = [], raw = txt.split(","), mode = [], prev = [], vel = [];
   for (var i = 0; i < raw.length; i++) {
-    var comps = raw[i].replace(/^\s+|\s+$/g, "").split(/\s+/), val = [0, 0, null], ok = comps.length >= 2, nc = Math.min(3, comps.length);
-    for (var c = 0; c < nc && ok; c++) {
-      var t = comps[c] || "";
-      var ch = t.charAt(0);
+    var comps = raw[i].replace(/^\\s+|\\s+$/g, "").split(/\\s+/);
+    var vals = [], ok = comps.length > Math.max(channelMap.x, channelMap.y);
+    for (var c = 0; c < comps.length && ok; c++) {
+      var t = comps[c] || "", ch = t.charAt(0);
       if (ch === "!" || ch === "'" || ch === '"') { mode[c] = ch; t = t.slice(1); }
+      if (!mode[c]) mode[c] = "!";
       var v = parseFloat(t);
       if (isNaN(v)) { ok = false; break; }
-      if (mode[c] === "!") { val[c] = v; vel[c] = 0; }
-      else if (mode[c] === "'") { vel[c] = v; val[c] = prev[c] + v; }
-      else { vel[c] += v; val[c] = prev[c] + vel[c]; }
-      prev[c] = val[c];
+      if (mode[c] === "!") { vals[c] = v; vel[c] = 0; }
+      else if (mode[c] === "'") { vel[c] = v; vals[c] = (prev[c] || 0) + v; }
+      else { vel[c] = (vel[c] || 0) + v; vals[c] = (prev[c] || 0) + vel[c]; }
+      prev[c] = vals[c];
     }
-    if (ok) pts.push(val);
+    if (ok) pts.push([vals[channelMap.x], vals[channelMap.y],
+      channelMap.f >= 0 && vals[channelMap.f] !== undefined ? vals[channelMap.f] : null]);
   }
   return pts;
 }
@@ -1013,9 +1038,17 @@ function inkToSvg(txt) {
   if (!txt) return "";
   var doc;
   try { doc = new DOMParser().parseFromString(txt, "application/xml"); } catch (e) { return ""; }
-  var SC = 0.0377953, brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j, fmax = 32767;
-  var chs = doc.getElementsByTagNameNS("*", "channel");
-  for (i = 0; i < chs.length; i++) if (chs[i].getAttribute("name") === "F") fmax = parseFloat(chs[i].getAttribute("max")) || 32767;
+  var brushes = {}, bl = doc.getElementsByTagNameNS("*", "brush"), i, j, fmax = 32767;
+  var chs = doc.getElementsByTagNameNS("*", "channel"), channelMap = { x: 0, y: 1, f: -1 };
+  var scaleX = 0.0377953, scaleY = 0.0377953, seenX = false, seenY = false;
+  for (i = 0; i < chs.length; i++) {
+    var cn = (chs[i].getAttribute("name") || "").toUpperCase();
+    if (cn === "X") { channelMap.x = i; scaleX = unitPx(chs[i].getAttribute("units")); seenX = true; }
+    else if (cn === "Y") { channelMap.y = i; scaleY = unitPx(chs[i].getAttribute("units")); seenY = true; }
+    else if (cn === "F") { channelMap.f = i; fmax = parseFloat(chs[i].getAttribute("max")) || 32767; }
+  }
+  if (!seenX) scaleX = 0.0377953;
+  if (!seenY) scaleY = 0.0377953;
   var DEF = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false, fit: false, noop: false, ip: false };
   for (i = 0; i < bl.length; i++) {
     var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
@@ -1035,16 +1068,18 @@ function inkToSvg(txt) {
   }
   var tr = doc.getElementsByTagNameNS("*", "trace"), pen = "", hl = {}, maxX = 0, maxY = 0, anyHl = false;
   for (i = 0; i < tr.length; i++) {
-    var pts = parseTrace(tr[i].textContent || "");
+    var pts = parseTrace(tr[i].textContent || "", channelMap);
     if (!pts.length) continue;
-    var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
+    var ref = tr[i].getAttribute("brushRef") || "";
+    var ancestor = tr[i].parentNode;
+    while (!ref && ancestor && ancestor.getAttribute) { ref = ancestor.getAttribute("brushRef") || ""; ancestor = ancestor.parentNode; }
     var br = brushes[ref.replace("#", "")] || DEF;
     if (br.noop) continue;
     /* Highlighter = mask pen or any transparency. A rectangle tip alone is NOT enough (some opaque pens use one).
        A mask-pen stroke that declares no transparency is drawn at 40% so it never covers the text beneath. */
     var isHl = br.mask || br.t > 0, px = [], prs = [], k, x, y, d;
     for (j = 0; j < pts.length; j++) {
-      x = pts[j][0] * SC; y = pts[j][1] * SC;
+      x = pts[j][0] * scaleX; y = pts[j][1] * scaleY;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
       px.push([x, y]); prs.push(pts[j][2]);

@@ -592,20 +592,20 @@ function fontStack(v) {
 function sanitizeCss(css) {
   if (!css) return "";
   return css
-    .replace(/@import\\s+[^;]+;?/ig, "")
-    .replace(/url\\s*\\([^)]*\\)/ig, "none")
-    .replace(/expression\\s*\\([^)]*\\)/ig, "none")
-    .replace(/(?:behavior|-moz-binding)\\s*:[^;}]+;?/ig, "")
-    .replace(/javascript\\s*:/ig, "");
+    .replace(/@import\s+[^;]+;?/ig, "")
+    .replace(/url\s*\\([^)]*\\)/ig, "none")
+    .replace(/expression\s*\\([^)]*\\)/ig, "none")
+    .replace(/(?:behavior|-moz-binding)\s*:[^;}]+;?/ig, "")
+    .replace(/javascript\s*:/ig, "");
 }
 function fixStyle(st) {
   if (!st) return st;
   st = sanitizeCss(st);
-  return st.replace(/font-family\\s*:\\s*([^;]+)/ig, function (m, v) { return "font-family:" + fontStack(v); });
+  return st.replace(/font-family\s*:\s*([^;]+)/ig, function (m, v) { return "font-family:" + fontStack(v); });
 }
 function clean(html) {
   var doc = new DOMParser().parseFromString(html, "text/html"), l, i, o, a, u;
-  var ttl = (doc.title || "").replace(/^\\s+|\\s+$/g, ""), cmeta = doc.querySelector('meta[name="created"]'), created = cmeta ? cmeta.getAttribute("content") : "";
+  var ttl = (doc.title || "").replace(/^\s+|\s+$/g, ""), cmeta = doc.querySelector('meta[name="created"]'), created = cmeta ? cmeta.getAttribute("content") : "";
   /* Keep OneNote's page CSS: it often contains absolute positioning and sizing
      rules needed to align text containers and pictures. Strip active/external
      resources, but preserve sanitized inline stylesheets. */
@@ -988,7 +988,7 @@ function parseTrace(txt, channelMap) {
   channelMap = channelMap || { x: 0, y: 1, f: -1 };
   var pts = [], raw = txt.split(","), mode = [], prev = [], vel = [];
   for (var i = 0; i < raw.length; i++) {
-    var comps = raw[i].replace(/^\\s+|\\s+$/g, "").split(/\\s+/);
+    var comps = raw[i].replace(/^\s+|\s+$/g, "").split(/\s+/);
     var vals = [], ok = comps.length > Math.max(channelMap.x, channelMap.y);
     for (var c = 0; c < comps.length && ok; c++) {
       var t = comps[c] || "", ch = t.charAt(0);

@@ -58,8 +58,6 @@ html.dark ::selection{background:#5a3a6a;color:#fff}
 button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .item{content-visibility:auto;contain-intrinsic-size:auto 64px}
 #page{will-change:scroll-position;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior:contain;-webkit-backface-visibility:hidden;backface-visibility:hidden}
-#page img{opacity:0;transition:opacity .25s}
-#page img.ld{opacity:1}
 #page{font:11pt/normal Calibri,Carlito,"Segoe UI",Roboto,"Helvetica Neue","Liberation Sans",Arial,"Noto Sans Arabic",Tahoma,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%;text-rendering:optimizeLegibility}
 #page p,#page li,#page h1,#page h2,#page h3,#page h4,#page h5,#page h6{unicode-bidi:plaintext}
 #page pre,#page code{font-family:"Liberation Mono",Consolas,"Courier New",monospace}
@@ -104,6 +102,7 @@ button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   <button id="back" class="hidden">&#8592;</button>
   <button id="fwd" class="hidden">&#8594;</button>
   <div id="crumb">OneNote Viewer</div>
+  <button id="im" class="hidden">Import</button><input id="imf" type="file" accept=".pdf,application/pdf,image/*" multiple class="hidden">
   <button id="pa" class="hidden">Paper</button>
   <button id="rl" class="hidden">Lines: Off</button>
   <button id="sy" class="hidden" title="Sync now">&#10227;</button>
@@ -310,7 +309,7 @@ function showLogin() {
   show("login");
 }
 function signOut() {
-  syncGen++; idx = null; appOpen = false; token = null; exp = 0;
+  syncGen++; idx = null; appOpen = false; token = null; exp = 0; imps = [];
   ldel("rt"); ldel("hs");
   sessionStorage.clear();
   clearCache();
@@ -419,6 +418,26 @@ function doSync() {
     });
   });
 }
+/* Background download: page HTML/ink, then every image on the page, so opening a page later is instant */
+function imgUrls(h) {
+  var out = [], re = /<img\b[^>]*>/ig, m, u;
+  while ((m = re.exec(h || ""))) {
+    u = /data-fullres-src="([^"]+)"/i.exec(m[0]) || /\ssrc="([^"]+)"/i.exec(m[0]);
+    if (u && u[1].indexOf("graph.microsoft.com") > -1) out.push(u[1].replace(/&amp;/g, "&"));
+  }
+  return out;
+}
+function prefetchImgs(h, cb) {
+  var q = imgUrls(h);
+  (function step() {
+    var u = q.shift();
+    if (!u) return cb();
+    cget("I:" + u, function (b) {
+      if (b) return step();
+      xhr(u, "blob", function (err, blob) { if (!err && blob) cset("I:" + u, blob); step(); });
+    });
+  })();
+}
 function bgPages(gen) {
   var todo = [], s, i;
   for (s in idx.pg) for (i = 0; i < idx.pg[s].length; i++) todo.push(idx.pg[s][i]);
@@ -427,12 +446,17 @@ function bgPages(gen) {
   prog("Downloading pages...", 0);
   pool(todo, 1, function (p, next) {
     var key = "P2:" + p.id + ":" + p.date;
-    cget(key, function (c) {
-      if (c) { d++; return next(); }
-      fetchPage(p, function (err, r) {
-        if (!err) cset(key, r);
+    function imgs(r) {
+      prefetchImgs(r.h, function () {
         d++; if (d % 3 === 0 || d === t) prog("Downloading pages " + d + "/" + t, d / t * 100);
         setTimeout(next, 150);
+      });
+    }
+    cget(key, function (c) {
+      if (c) return imgs(c);
+      fetchPage(p, function (err, r) {
+        if (err) { d++; return setTimeout(next, 150); }
+        cset(key, r); imgs(r);
       });
     });
   }, function () {
@@ -453,6 +477,7 @@ function show(w) {
   $("bar").className = w === "list" ? "" : "hidden";
   $("back").className = stack.length && w !== "sync" ? "" : "hidden";
   $("fwd").className = fwd.length && w !== "sync" ? "" : "hidden";
+  $("im").className = w === "list" && !stack.length ? "" : "hidden";
   $("rl").className = w === "page" ? "" : "hidden";
   $("pa").className = w === "page" ? "" : "hidden";
   if (w !== "page") $("pp").className = "hidden";
@@ -468,7 +493,8 @@ function fmt(d) { try { return new Date(d).toLocaleDateString(); } catch (e) { r
 function msg(t) { $("list").innerHTML = '<div class="msg"></div>'; $("list").firstChild.appendChild(document.createTextNode(t)); }
 function info(it) {
   var c = it.kind === "notebooks" ? (idx.sec[it.id] || []).length + " sections \u00B7 "
-        : it.kind === "sections" ? (it.grp ? it.grp + " \u00B7 " : "") + (idx.pg[it.id] || []).length + " pages \u00B7 " : "";
+        : it.kind === "sections" ? (it.grp ? it.grp + " \u00B7 " : "") + (idx.pg[it.id] || []).length + " pages \u00B7 "
+        : it.kind === "files" ? "Imported \u00B7 " : "";
   return c + (it.date ? fmt(it.date) : "");
 }
 function render(filter) {
@@ -502,7 +528,7 @@ function openLevel(it, y) {
   else if (it.kind === "sections") setItems(idx.pg[it.id] || [], y);
   else openPage(it);
 }
-function listFor(p, y) { if (!p) setItems(idx ? idx.nb : [], y); else openLevel(p, y); }
+function listFor(p, y) { if (!p) setItems((idx ? idx.nb : []).concat(imps), y); else openLevel(p, y); }
 function anim() { var m = $("main"); m.className = ""; void m.offsetWidth; m.className = "fd"; }
 
 /* Navigation: every step bumps navId so late async results can never draw over the current view */
@@ -511,7 +537,7 @@ function enter(it, push) {
   if (push) { try { history.pushState({ lvl: stack.length }, "", REDIRECT); } catch (e) {} }
   anim(); openLevel(it);
 }
-function go(it) { fwd = []; enter(it, true); }
+function go(it) { if (it.kind === "files") return openLocal(it); fwd = []; enter(it, true); }
 function leave() {
   var it = stack.pop();
   if (!it) return;
@@ -634,9 +660,10 @@ function loadImages(root) {
   }
   step(); step();
 }
-/* The page is a sheet with hard edges: sized exactly to its content (text, images, ink) and clipped to it */
-var pt = null;
-function padPage() {
+/* The page is a sheet with hard edges: sized exactly to its content (text, images, ink) and clipped to it.
+   The measured size is cached per page, so later opens skip the measuring entirely. */
+var pt = null, curKey = "", sized = false;
+function padPage(save) {
   var b = $("page"), sh = b.querySelector(".sheet");
   if (!sh || b.className.indexOf("hidden") >= 0 || !b.clientWidth) return;
   sh.style.width = ""; sh.style.height = "";
@@ -647,10 +674,11 @@ function padPage() {
     if (r.right - r0.left > mx) mx = r.right - r0.left;
     if (r.bottom - r0.top > my) my = r.bottom - r0.top;
   }
-  sh.style.width = Math.max(320, Math.ceil(mx + 48)) + "px";
-  sh.style.height = Math.max(300, Math.ceil(my + 48)) + "px";
+  var w = Math.max(320, Math.ceil(mx + 48)), h = Math.max(300, Math.ceil(my + 48));
+  sh.style.width = w + "px"; sh.style.height = h + "px";
+  if (save && curKey) cset("S:" + curKey, { w: w, h: h });
 }
-function padSoon() { clearTimeout(pt); pt = setTimeout(padPage, 250); }
+function padSoon() { if (sized) return; clearTimeout(pt); pt = setTimeout(function () { padPage(true); }, 250); }
 function download(u, name) {
   xhr(u, "blob", function (err, b) {
     if (err !== null || !b) return;
@@ -685,6 +713,7 @@ function loadPdfJs(cb) {
 function getPdfBlob(u, cb) {
   cget("A:" + u, function (b) {
     if (b) return cb(b);
+    if (u.indexOf("local:") === 0) return cb(null);
     xhr(u, "blob", function (err, blob) {
       if (err !== null || !blob) return cb(null);
       cset("A:" + u, blob); cb(blob);
@@ -703,7 +732,7 @@ function openPdf(u, name) {
     pvBlob = blob;
     loadPdfJs(function (L) {
       if (gen !== pvGen) return;
-      if (!L) { closePdf(); return download(u, name); }   // fallback: plain download
+      if (!L) { closePdf(); return u.indexOf("local:") === 0 ? null : download(u, name); }   // fallback: plain download
       var fr = new FileReader();
       fr.onload = function () {
         L.getDocument({ data: new Uint8Array(fr.result) }).promise.then(function (pdf) {
@@ -736,6 +765,34 @@ $("pvd").onclick = function () {
   a.href = (window.URL || window.webkitURL).createObjectURL(pvBlob); a.download = pvName;
   document.body.appendChild(a); a.click();
   setTimeout(function () { document.body.removeChild(a); }, 500);
+};
+
+/* ---------- Import: PDFs and images exported from OneNote (File > Export > PDF) ---------- */
+var imps = [];
+function openLocal(it) {
+  if (/pdf/i.test(it.mime)) return openPdf("local:" + it.id, it.title);
+  cget("A:local:" + it.id, function (b) {
+    if (!b) return;
+    var box = $("pvb"), im = document.createElement("img");
+    pvGen++; pvBlob = b; pvName = it.title; $("pvt").textContent = it.title;
+    im.src = (window.URL || window.webkitURL).createObjectURL(b);
+    im.style.cssText = "display:block;margin:0 auto;max-width:100%;background:#fff";
+    box.innerHTML = ""; box.appendChild(im); $("pv").className = "";
+  });
+}
+$("im").onclick = function () { $("imf").click(); };
+$("imf").onchange = function () {
+  var fs = this.files, i, f, bad = 0, id;
+  for (i = 0; i < fs.length; i++) {
+    f = fs[i];
+    if (!/\.pdf$/i.test(f.name) && !/^image\//.test(f.type)) { bad++; continue; }
+    id = new Date().getTime() + "-" + i;
+    cset("A:local:" + id, f);
+    imps.push({ kind: "files", id: id, title: f.name, date: new Date().toISOString(), mime: f.type || "application/pdf" });
+  }
+  cset("imps", imps); this.value = "";
+  if (bad) alert(bad + " file(s) skipped. Only PDFs and images can be imported. In OneNote use File > Export > PDF.");
+  listFor(null);
 };
 
 /* Ink: InkML arrives in a multipart response; strokes are redrawn as SVG (pens, highlighters, any colour) */
@@ -835,7 +892,9 @@ function inkToSvg(txt) {
     var ref = tr[i].getAttribute("brushRef") || (tr[i].parentNode && tr[i].parentNode.getAttribute && tr[i].parentNode.getAttribute("brushRef")) || "";
     var br = brushes[ref.replace("#", "")] || DEF;
     if (br.noop) continue;
-    var isHl = br.mask || br.t > 0 || br.rect, px = [], prs = [], k, x, y, d;   // highlighters (mask pen, transparent or rectangle tip) blend; colour stays exact on white
+    /* Highlighter = mask pen or any transparency. A rectangle tip alone is NOT enough (some opaque pens use one).
+       A mask-pen stroke that declares no transparency is drawn at 40% so it never covers the text beneath. */
+    var isHl = br.mask || br.t > 0, px = [], prs = [], k, x, y, d;
     for (j = 0; j < pts.length; j++) {
       x = pts[j][0] * SC; y = pts[j][1] * SC;
       if (x > maxX) maxX = x;
@@ -843,6 +902,7 @@ function inkToSvg(txt) {
       px.push([x, y]); prs.push(pts[j][2]);
     }
     var op = 1 - Math.min(256, Math.max(0, br.t)) / 256;
+    if (br.mask && br.t === 0) op = 0.4;
     if (!isHl && !br.ip && prs[0] !== null && px.length > 1) {          // pressure-sensitive pen: variable width outline
       pen += '<path d="' + pressurePath(px, prs, Math.max(1, br.w), fmax) + '" fill="' + br.c + '" fill-opacity="' + op.toFixed(2) + '" stroke="none"/>';
       continue;
@@ -895,24 +955,26 @@ function openPage(it) {
   var my = navId, box = $("page");
   box.innerHTML = '<div class="msg">Loading page...</div>';
   var key = "P2:" + it.id + ":" + it.date;
-  function paint(d) {
+  curKey = key; sized = false;
+  function paint(d, s) {
     if (my !== navId) return;
     box.innerHTML = '<div class="sheet">' + clean(d.h) + inkToSvg(d.i) + "</div>";
+    var sh = box.firstChild;
+    if (s && s.w) { sh.style.width = s.w + "px"; sh.style.height = s.h + "px"; sized = true; }
     loadImages(box);
     box.scrollTop = 0; box.scrollLeft = 0;
-    padPage(); padSoon();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(padSoon);
+    if (!sized) { padPage(false); padSoon(); }
   }
   cget(key, function (c) {
     if (my !== navId) return;
-    if (c) return paint(c);
+    if (c) return cget("S:" + key, function (s) { paint(c, s); });
     fetchPage(it, function (err, d) {
       if (my !== navId) return;
       if (err !== null) {
         box.innerHTML = '<div class="msg">' + (err === 0 ? "You are offline and this page was not downloaded yet." : "Could not open this page (error " + err + ").") + "</div>";
         return;
       }
-      cset(key, d); paint(d);
+      cset(key, d); paint(d, null);
     });
   });
 }
@@ -1065,7 +1127,7 @@ $("theme").onclick = function () {
 };
 if (mq && mq.addListener) mq.addListener(function () { if (mode === "auto") applyTheme(); });
 applyTheme();
-openDb(init);
+openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
 </script>
 </body>
 </html>

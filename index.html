@@ -91,6 +91,12 @@ button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #page [data-tag*="music"]::before{content:"\1F3B5 "}
 #page [data-tag*="completed"]::before{content:"\2611 "}
 .hidden{display:none!important}
+#pv{position:fixed;top:0;left:0;right:0;bottom:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
+#pvh{display:flex;align-items:center;padding:8px 10px;background:var(--card);border-bottom:1px solid var(--line)}
+#pvh span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:bold;color:var(--acc);margin-right:6px}
+#pvh button{font:inherit;font-size:14px;background:none;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:4px 10px;margin-left:6px;min-height:36px}
+#pvb{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px}
+#pvb canvas{display:block;margin:0 auto 10px;max-width:100%;height:auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4)}
 </style>
 </head>
 <body>
@@ -126,6 +132,10 @@ button,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <div id="st" class="hidden"><div><span id="stt"></span><div class="pb"><i id="pbi"></i></div></div><button id="stop" title="Stop">&#10005;</button></div>
 
 <div id="pp" class="hidden"></div>
+<div id="pv" class="hidden">
+  <div id="pvh"><span id="pvt"></span><button id="pvd">Save</button><button id="pvx">&#10005;</button></div>
+  <div id="pvb"></div>
+</div>
 
 <script>
 /* ---------- CONFIG ---------- */
@@ -509,6 +519,7 @@ function leave() {
   listFor(stack[stack.length - 1], scrolls[stack.length]);
 }
 function navBack() {
+  if ($("pv").className === "") return closePdf();
   if (!stack.length) return;
   if (history.state && history.state.lvl === stack.length) history.back();
   else leave();
@@ -650,6 +661,82 @@ function download(u, name) {
     setTimeout(function () { document.body.removeChild(a); }, 500);
   });
 }
+
+/* ---------- PDF viewer (PDF.js, rendered to canvas) ---------- */
+var pdfLib = null, pvGen = 0, pvBlob = null, pvName = "";
+var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+function loadPdfJs(cb) {
+  if (pdfLib) return cb(pdfLib);
+  var s = document.createElement("script");
+  s.src = PDFJS + "pdf.min.js";
+  s.onload = function () {
+    var L = window.pdfjsLib, x = new XMLHttpRequest();
+    x.open("GET", PDFJS + "pdf.worker.min.js", true);
+    x.onload = function () {   // load the worker through a blob so cross-origin rules don't block it
+      L.GlobalWorkerOptions.workerSrc = (window.URL || window.webkitURL).createObjectURL(new Blob([x.responseText], { type: "text/javascript" }));
+      pdfLib = L; cb(L);
+    };
+    x.onerror = function () { cb(null); };
+    x.send();
+  };
+  s.onerror = function () { cb(null); };
+  document.head.appendChild(s);
+}
+function getPdfBlob(u, cb) {
+  cget("A:" + u, function (b) {
+    if (b) return cb(b);
+    xhr(u, "blob", function (err, blob) {
+      if (err !== null || !blob) return cb(null);
+      cset("A:" + u, blob); cb(blob);
+    });
+  });
+}
+function closePdf() { pvGen++; $("pv").className = "hidden"; $("pvb").innerHTML = ""; pvBlob = null; }
+function openPdf(u, name) {
+  var gen = ++pvGen, box = $("pvb");
+  pvName = name; $("pvt").textContent = name;
+  box.innerHTML = '<div class="msg">Loading PDF...</div>';
+  $("pv").className = "";
+  getPdfBlob(u, function (blob) {
+    if (gen !== pvGen) return;
+    if (!blob) { box.innerHTML = '<div class="msg">Could not load this PDF (offline?).</div>'; return; }
+    pvBlob = blob;
+    loadPdfJs(function (L) {
+      if (gen !== pvGen) return;
+      if (!L) { closePdf(); return download(u, name); }   // fallback: plain download
+      var fr = new FileReader();
+      fr.onload = function () {
+        L.getDocument({ data: new Uint8Array(fr.result) }).promise.then(function (pdf) {
+          if (gen !== pvGen) return;
+          box.innerHTML = "";
+          var w = Math.max(200, box.clientWidth - 16), dpr = Math.min(2, window.devicePixelRatio || 1);
+          function draw(n) {
+            if (gen !== pvGen || n > pdf.numPages) return;
+            pdf.getPage(n).then(function (pg) {
+              if (gen !== pvGen) return;
+              var vp0 = pg.getViewport({ scale: 1 }), sc = Math.min(w / vp0.width, 2);
+              var vp = pg.getViewport({ scale: sc * dpr }), c = document.createElement("canvas");
+              c.width = vp.width; c.height = vp.height;
+              c.style.width = (vp.width / dpr) + "px";
+              box.appendChild(c);
+              pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () { draw(n + 1); });
+            });
+          }
+          draw(1);
+        }, function () { box.innerHTML = '<div class="msg">This PDF could not be read.</div>'; });
+      };
+      fr.readAsArrayBuffer(blob);
+    });
+  });
+}
+$("pvx").onclick = closePdf;
+$("pvd").onclick = function () {
+  if (!pvBlob) return;
+  var a = document.createElement("a");
+  a.href = (window.URL || window.webkitURL).createObjectURL(pvBlob); a.download = pvName;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { document.body.removeChild(a); }, 500);
+};
 
 /* Ink: InkML arrives in a multipart response; strokes are redrawn as SVG (pens, highlighters, any colour) */
 function splitMultipart(body, ct) {
@@ -864,7 +951,11 @@ $("rl").onclick = function () { pset("r", ((pget("r") || 0) + 1) % 3); rlabel();
 $("page").onclick = function (e) {
   var a = e.target;
   while (a && a !== this && !(a.getAttribute && a.getAttribute("data-u"))) a = a.parentNode;
-  if (a && a !== this) { e.preventDefault(); download(a.getAttribute("data-u"), a.getAttribute("data-n")); }
+  if (a && a !== this) {
+    e.preventDefault();
+    var nm = a.getAttribute("data-n"), du = a.getAttribute("data-u");
+    if (/\.pdf$/i.test(nm)) openPdf(du, nm); else download(du, nm);
+  }
 };
 rlabel();
 
@@ -925,6 +1016,7 @@ document.addEventListener("contextmenu", function (e) {
    Dragging on text still selects it; the scrollbar still works normally. */
 document.addEventListener("mousedown", function (e) {
   if (recentTouch() || isField(e.target) || $("login").className === "") return;
+  if ($("pv").className === "") return;   // PDF viewer open: normal scrolling
   var pg = $("page"), vis = pg.className.indexOf("hidden") < 0, r = pg.getBoundingClientRect(), t = e.target.tagName || "";
   var inside = vis && e.clientX < r.left + pg.clientWidth && e.clientY < r.top + pg.clientHeight && e.clientX >= r.left && e.clientY >= r.top;
   var left = e.button === 0 && inside && (e.target === pg || /^(DIV|IMG|SVG|PATH|G)$/i.test(t));

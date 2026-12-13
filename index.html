@@ -810,10 +810,19 @@ function padPage(save) {
   }
   var w = Math.max(320, Math.ceil(mx + 48)), h = Math.max(300, Math.ceil(my + 48));
   sh.style.width = w + "px"; sh.style.height = h + "px";
+  if (sh.scrollWidth > w) { w = sh.scrollWidth; sh.style.width = w + "px"; }
+  if (sh.scrollHeight > h) { h = sh.scrollHeight; sh.style.height = h + "px"; }
   if (window.applyZoom) applyZoom();
-  if (save && curKey) cset("S:" + curKey, { w: w, h: h });
+  if (save && curKey) cset("S2:" + curKey, { w: w, h: h });
 }
-function padSoon() { if (sized) return; clearTimeout(pt); pt = setTimeout(function () { var go = function () { padPage(true); }; if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go(); }, 250); }
+function padSoon() {
+  clearTimeout(pt);
+  pt = setTimeout(function () {
+    var go = function () { padPage(true); };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
+    setTimeout(go, 1500); setTimeout(go, 4000);
+  }, 250);
+}
 function download(u, name) {
   xhr(u, "blob", function (err, b) {
     if (err !== null || !b) return;
@@ -1278,7 +1287,7 @@ function openPage(it) {
     if (my !== navId) return;
     box.innerHTML = '<div class="sheet">' + clean(d.h) + inkAll(d.i) + "</div>";
     var sh = box.firstChild;
-    if (s && s.w) { sh.style.width = s.w + "px"; sh.style.height = s.h + "px"; sized = true; }
+    if (s && s.w) { sh.style.width = s.w + "px"; sh.style.height = s.h + "px"; }
     loadImages(box);
     var nk = box.querySelectorAll("svg.ink path").length;
     if (window.resetZoom) resetZoom();
@@ -1289,7 +1298,7 @@ function openPage(it) {
   }
   cget(key, function (c) {
     if (my !== navId) return;
-    if (c) return cget("S:" + key, function (s) { paint(c, s); });
+    if (c) return cget("S2:" + key, function (s) { paint(c, s); });
     fetchPage(it, function (err, d) {
       if (my !== navId) return;
       if (err !== null) {

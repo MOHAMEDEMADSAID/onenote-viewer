@@ -808,7 +808,7 @@ function padPage(save) {
     if (r.right - r0.left > mx) mx = r.right - r0.left;
     if (r.bottom - r0.top > my) my = r.bottom - r0.top;
   }
-  var w = Math.max(320, Math.ceil(mx + 48)), h = Math.max(300, Math.ceil(my + 48));
+  var w = Math.max(1600, Math.ceil(mx + 400)), h = Math.max(2400, Math.ceil(my + 800)); /* deliberately oversized so nothing is ever cut */
   sh.style.width = w + "px"; sh.style.height = h + "px";
   if (sh.scrollWidth > w) { w = sh.scrollWidth; sh.style.width = w + "px"; }
   if (sh.scrollHeight > h) { h = sh.scrollHeight; sh.style.height = h + "px"; }

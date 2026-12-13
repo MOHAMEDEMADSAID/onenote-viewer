@@ -197,6 +197,23 @@ html.dark #login button,html.dark #sync button{background:var(--cardS);color:var
 #toast{border-radius:16px;white-space:normal;line-height:1.4}
 #zm{min-width:64px}
 </style>
+<style>
+.sheet{animation:sheet .5s var(--ease) backwards}
+#dock{max-width:96vw}
+#menu{position:absolute;right:0;bottom:62px;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:16px;background:var(--card);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border:1px solid var(--line);box-shadow:0 14px 34px -10px rgba(0,0,0,.5)}
+#menu button{width:100%;white-space:nowrap}
+#zo,#zi{min-width:42px;font-size:18px}
+#more{min-width:42px;font-size:18px}
+@media(max-width:640px){
+  body[data-v=page] #sy,body[data-v=page] #theme,body[data-v=page] #out,#fwd{display:none!important}
+  header{padding:0 8px;gap:4px}#crumb{font-size:14px;margin:0 4px}
+  header button{padding:0 10px}
+  #dock{gap:6px;padding:6px;bottom:12px}
+  #dock button{padding:0 10px;height:42px;min-width:42px}
+  #zm{min-width:56px!important}
+  #toast{bottom:78px}
+}
+</style>
 </head>
 <body>
 <header>
@@ -233,7 +250,7 @@ html.dark #login button,html.dark #sync button{background:var(--cardS);color:var
 <div id="st" class="hidden"><div><span id="stt"></span><div class="pb"><i id="pbi"></i></div></div><button id="stop" title="Stop">&#10005;</button></div>
 
 <canvas id="lz" class="hidden"></canvas>
-<div id="dock" class="hidden"><button id="laser" title="Laser pointer (L)"><span class="dot"></span>Laser</button><button id="zm" title="Zoom: pinch with two fingers or Ctrl+wheel. Tap to reset">100%</button><button id="inf" title="Handwriting info">&#9432;</button></div>
+<div id="dock" class="hidden"><button id="laser"><span class="dot"></span>Laser</button><button id="zo" aria-label="Zoom out">&#8722;</button><button id="zm" aria-label="Reset zoom">100%</button><button id="zi" aria-label="Zoom in">+</button><button id="more" aria-label="More">&#8943;</button><div id="menu" class="hidden"><button id="inf">Ink info</button></div></div>
 <div id="toast"></div>
 <div id="pp" class="hidden"></div>
 <div id="pv" class="hidden">
@@ -588,6 +605,7 @@ function show(w) {
   $("rl").className = w === "page" ? "" : "hidden";
   $("pa").className = w === "page" ? "" : "hidden";
   $("dock").className = w === "page" ? "" : "hidden";
+  document.body.setAttribute("data-v", w);
   if (w !== "page" && window.setLaser) setLaser(false);
   if (w !== "page") $("pp").className = "hidden";
   applyPaper();
@@ -800,6 +818,7 @@ var pt = null, curKey = "", sized = false;
 function padPage(save) {
   var b = $("page"), sh = b.querySelector(".sheet");
   if (!sh || b.className.indexOf("hidden") >= 0 || !b.clientWidth) return;
+  var _pg = $("page"), _sl = _pg.scrollLeft, _st = _pg.scrollTop;
   sh.style.transform = "none"; sh.style.width = ""; sh.style.height = "";
   var r0 = sh.getBoundingClientRect(), els = sh.getElementsByTagName("*"), i, mx = 0, my = 0, r;
   for (i = 0; i < els.length; i++) {
@@ -813,6 +832,7 @@ function padPage(save) {
   if (sh.scrollWidth > w) { w = sh.scrollWidth; sh.style.width = w + "px"; }
   if (sh.scrollHeight > h) { h = sh.scrollHeight; sh.style.height = h + "px"; }
   if (window.applyZoom) applyZoom();
+  _pg.scrollLeft = _sl; _pg.scrollTop = _st;
   if (save && curKey) cset("S2:" + curKey, { w: w, h: h });
 }
 function padSoon() {
@@ -1468,7 +1488,10 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
 (function () {
   var cv = $("lz"), cx = cv.getContext("2d"), btn = $("laser"), dock = $("dock"), pg = $("page"), zb = $("zm");
   var Z = 1, on = false, strokes = [], cur = null, hover = null, last = 0, raf = 0, W = 0, H = 0, D = 0, tt = 0, REST = 4000, FADE = 900, ptrs = {}, np = 0, pin = null, tp = null;
-  dock.appendChild($("pa")); dock.appendChild($("rl"));
+  var mn = $("menu"); mn.appendChild($("pa")); mn.appendChild($("rl"));
+  $("more").onclick = function (e) { e.stopPropagation(); mn.className = mn.className ? "" : "hidden"; };
+  mn.addEventListener("click", function () { setTimeout(function () { mn.className = "hidden"; }, 0); });
+  document.addEventListener("click", function (e) { if (!dock.contains(e.target)) mn.className = "hidden"; });
   function sheet() { return pg.querySelector(".sheet"); }
   function wake() { if (!raf) raf = requestAnimationFrame(frame); }
   window.applyZoom = function () {
@@ -1487,7 +1510,8 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
     Z = z; applyZoom(); r = sh.getBoundingClientRect();
     pg.scrollLeft += r.left + sx * Z - fx; pg.scrollTop += r.top + sy * Z - fy; wake();
   }
-  zb.onclick = function () { var r = pg.getBoundingClientRect(); setZoom(1, r.left + r.width / 2, r.top + r.height / 2); };
+  function cz(f) { var r = pg.getBoundingClientRect(); setZoom(f ? Z * f : 1, r.left + r.width / 2, r.top + r.height / 2); }
+  zb.onclick = function () { cz(0); }; $("zo").onclick = function () { cz(1 / 1.25); }; $("zi").onclick = function () { cz(1.25); };
   /* two-finger pinch on the page (laser off) */
   function two(e) { var a = e.touches[0], b = e.touches[1]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; }
   pg.addEventListener("touchstart", function (e) { if (e.touches.length === 2 && sheet()) { tp = two(e); tp.z = Z; if (e.cancelable) e.preventDefault(); } else tp = null; }, { passive: false });
@@ -1520,7 +1544,7 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
     if (v === on) return;
     on = window.laserOn = v; btn.className = v ? "on" : ""; cv.className = v ? "" : "hidden";
     strokes = []; cur = null; hover = null; ptrs = {}; np = 0; pin = null;
-    if (v) { $("pp").className = "hidden"; place(); toast("Laser on \u2014 draw on the page. Pinch with two fingers to zoom. Fades after 4 s of rest."); }
+    if (v) { $("pp").className = "hidden"; place(); toast("Laser on"); }
   };
   function trace(p) {
     var i, m;
@@ -1529,11 +1553,7 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
     for (i = 1; i < p.length - 1; i++) { m = { x: (p[i].x + p[i + 1].x) / 2, y: (p[i].y + p[i + 1].y) / 2 }; cx.quadraticCurveTo(p[i].x, p[i].y, m.x, m.y); }
     cx.lineTo(p[i].x, p[i].y);
   }
-  function glow(p, t, k) {
-    var r = (15 + Math.sin(t / 150) * 2) * k, g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 2);
-    g.addColorStop(0, "#fff"); g.addColorStop(.28, "rgba(255,42,77,.95)"); g.addColorStop(1, "rgba(255,42,77,0)");
-    cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, p.y, r * 2, 0, 7); cx.fill();
-  }
+  function glow(p, t, k) { cx.fillStyle = "#ff2a4d"; cx.beginPath(); cx.arc(p.x, p.y, 5 * k, 0, 7); cx.fill(); }
   function frame(t) {
     raf = 0; if (!on) return;
     var k = place(), idle, a = 1, i, e;
@@ -1543,9 +1563,7 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
     cx.lineCap = cx.lineJoin = "round";
     for (i = 0; i < strokes.length; i++) {
       cx.globalAlpha = a; trace(strokes[i]);
-      cx.shadowColor = "#ff1e46"; cx.shadowBlur = 24; cx.strokeStyle = "rgba(255,30,70,.5)"; cx.lineWidth = 11 * k; cx.stroke();
-      cx.shadowBlur = 10; cx.strokeStyle = "#ff2a4d"; cx.lineWidth = 6 * k; cx.stroke();
-      cx.shadowBlur = 0; cx.strokeStyle = "#ffe3e8"; cx.lineWidth = 2.4 * k; cx.stroke();
+      cx.shadowColor = "#ff2a4d"; cx.shadowBlur = 10; cx.strokeStyle = "#ff2a4d"; cx.lineWidth = 4 * k; cx.stroke();
     }
     cx.globalAlpha = 1; cx.shadowBlur = 0;
     if (hover) glow(hover, t, k);

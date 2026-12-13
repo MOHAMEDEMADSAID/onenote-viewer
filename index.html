@@ -192,6 +192,11 @@ html.dark #login button,html.dark #sync button{background:var(--cardS);color:var
 #pp input{border-radius:10px}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
+<style>
+#page{touch-action:pan-x pan-y}
+#toast{border-radius:16px;white-space:normal;line-height:1.4}
+#zm{min-width:64px}
+</style>
 </head>
 <body>
 <header>
@@ -228,7 +233,7 @@ html.dark #login button,html.dark #sync button{background:var(--cardS);color:var
 <div id="st" class="hidden"><div><span id="stt"></span><div class="pb"><i id="pbi"></i></div></div><button id="stop" title="Stop">&#10005;</button></div>
 
 <canvas id="lz" class="hidden"></canvas>
-<div id="dock" class="hidden"><button id="laser" title="Laser pointer (L)"><span class="dot"></span>Laser</button></div>
+<div id="dock" class="hidden"><button id="laser" title="Laser pointer (L)"><span class="dot"></span>Laser</button><button id="zm" title="Zoom: pinch with two fingers or Ctrl+wheel. Tap to reset">100%</button><button id="inf" title="Handwriting info">&#9432;</button></div>
 <div id="toast"></div>
 <div id="pp" class="hidden"></div>
 <div id="pv" class="hidden">
@@ -795,7 +800,7 @@ var pt = null, curKey = "", sized = false;
 function padPage(save) {
   var b = $("page"), sh = b.querySelector(".sheet");
   if (!sh || b.className.indexOf("hidden") >= 0 || !b.clientWidth) return;
-  sh.style.width = ""; sh.style.height = "";
+  sh.style.transform = "none"; sh.style.width = ""; sh.style.height = "";
   var r0 = sh.getBoundingClientRect(), els = sh.getElementsByTagName("*"), i, mx = 0, my = 0, r;
   for (i = 0; i < els.length; i++) {
     r = els[i].getBoundingClientRect();
@@ -805,6 +810,7 @@ function padPage(save) {
   }
   var w = Math.max(320, Math.ceil(mx + 48)), h = Math.max(300, Math.ceil(my + 48));
   sh.style.width = w + "px"; sh.style.height = h + "px";
+  if (window.applyZoom) applyZoom();
   if (save && curKey) cset("S:" + curKey, { w: w, h: h });
 }
 function padSoon() { if (sized) return; clearTimeout(pt); pt = setTimeout(function () { var go = function () { padPage(true); }; if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go(); }, 250); }
@@ -1069,22 +1075,25 @@ function openLocalPage(it) {
 
 /* Ink: InkML arrives in a multipart response; strokes are redrawn as SVG (pens, highlighters, any colour) */
 function splitMultipart(body, ct) {
-  var m = /boundary="?([^";\s]+)"?/i.exec(ct || ""), b = m ? m[1] : null;
+  var m = /boundary="?([^";\s]+)"?/i.exec(ct || ""), b = m ? m[1] : null, dbg = String(ct || "").slice(0, 70);
   if (!b) {
     var first = body.replace(/^\s+/, "").split(/\r?\n/)[0];
     if (first.indexOf("--") === 0 && first.length > 4 && first.indexOf("<") < 0) b = first.slice(2).replace(/\s+$/, "");
   }
-  if (!b) return { h: body, i: "" };
-  var parts = body.split("--" + b), h = "", ink = "";
-  for (var i = 0; i < parts.length; i++) {
-    var part = parts[i], k = part.search(/\r?\n\r?\n/);
+  if (!b) return { h: body, i: "", g: dbg + " | not multipart" };
+  var parts = body.split("--" + b), h = "", ink = "", info = [], i, part, k, head, c, isInk;
+  for (i = 0; i < parts.length; i++) {
+    part = parts[i]; k = part.search(/\r?\n\r?\n/);
     if (k < 0) continue;
-    var head = part.slice(0, k);
-    var content = part.slice(k).replace(/^\r?\n\r?\n/, "").replace(/\r?\n$/, "");
-    if (/inkml/i.test(head)) ink += (ink ? "\n<!--INKSEP-->\n" : "") + content.replace(/^[\s\uFEFF]+/, "");
-    else if (!h && /text\/html|presentation/i.test(head)) h = content;
+    head = part.slice(0, k); c = part.slice(k).replace(/^\s+/, "").replace(/\s+$/, "");
+    if (/content-transfer-encoding:\s*base64/i.test(head)) { try { c = decodeURIComponent(escape(atob(c.replace(/\s+/g, "")))); } catch (e) {} }
+    else if (/quoted-printable/i.test(head)) c = c.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/g, function (a, x) { return String.fromCharCode(parseInt(x, 16)); });
+    isInk = /inkml/i.test(head) || (!/text\/html/i.test(head) && /<(\w+:)?(ink|trace|traceGroup)[\s>]/.test(c.slice(0, 6000)));
+    info.push(((/content-type:\s*([^\s;\r\n]+)/i.exec(head) || [0, "?"])[1]) + " " + c.length + (isInk ? " (ink)" : ""));
+    if (isInk) ink += (ink ? "\n<!--INKSEP-->\n" : "") + c.replace(/^[\s\uFEFF]+/, "");
+    else if (!h && (/text\/html|presentation/i.test(head) || /<html|<body|<!doctype/i.test(c.slice(0, 2000)))) h = c;
   }
-  return { h: h || body, i: ink };
+  return { h: h || body, i: ink, g: dbg + " | parts: " + info.join(", ") };
 }
 function parseTrace(txt, channelMap) {
   /* InkML channel order is declared by traceFormat; pressure is not always
@@ -1140,22 +1149,26 @@ function pressurePath(px, pr, w, fmax) {
 }
 function inkToSvg(txt) {
   if (!txt) return "";
-  var doc;
+  var doc, i, j, id, XNS = "http://www.w3.org/XML/1998/namespace";
   try { doc = new DOMParser().parseFromString(txt, "application/xml"); if (doc.getElementsByTagName("parsererror").length) doc = new DOMParser().parseFromString(txt, "text/html"); } catch (e) { return ""; }
-  var brushes = {}, bl = tn(doc, "brush"), i, j, fmax = 32767;
-  var chs = tn(doc, "channel"), channelMap = { x: 0, y: 1, f: -1 };
-  var scaleX = 0.0377953, scaleY = 0.0377953, seenX = false, seenY = false;
-  for (i = 0; i < chs.length; i++) {
-    var cn = (chs[i].getAttribute("name") || "").toUpperCase();
-    if (cn === "X") { channelMap.x = i; scaleX = unitPx(chs[i].getAttribute("units")); seenX = true; }
-    else if (cn === "Y") { channelMap.y = i; scaleY = unitPx(chs[i].getAttribute("units")); seenY = true; }
-    else if (cn === "F") { channelMap.f = i; fmax = parseFloat(chs[i].getAttribute("max")) || 32767; }
+  function xid(el) { return el.getAttribute("xml:id") || el.getAttributeNS(XNS, "id") || el.getAttribute("id") || ""; }
+  /* Each InkML context declares its own channel order (X,Y,F or X,Y only), so read it per context, never globally */
+  function fmtFrom(el) {
+    var cs = tn(el, "channel"), f = { x: 0, y: 1, f: -1, sx: 0.0377953, sy: 0.0377953, fmax: 32767 }, k, nm;
+    for (k = 0; k < cs.length; k++) {
+      nm = (cs[k].getAttribute("name") || "").toUpperCase();
+      if (nm === "X") { f.x = k; f.sx = unitPx(cs[k].getAttribute("units")); }
+      else if (nm === "Y") { f.y = k; f.sy = unitPx(cs[k].getAttribute("units")); }
+      else if (nm === "F") { f.f = k; f.fmax = parseFloat(cs[k].getAttribute("max")) || 32767; }
+    }
+    return f;
   }
-  if (!seenX) scaleX = 0.0377953;
-  if (!seenY) scaleY = 0.0377953;
+  var tfs = tn(doc, "traceFormat"), fdef = tfs.length ? fmtFrom(tfs[0]) : { x: 0, y: 1, f: -1, sx: 0.0377953, sy: 0.0377953, fmax: 32767 };
+  var fm = {}, cxs = tn(doc, "context"), t2, brushes = {}, bl = tn(doc, "brush");
+  for (i = 0; i < cxs.length; i++) { id = xid(cxs[i]); t2 = tn(cxs[i], "traceFormat"); if (id && t2.length) fm[id] = fmtFrom(t2[0]); }
   var DEF = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false, fit: false, noop: false, ip: false };
   for (i = 0; i < bl.length; i++) {
-    var id = bl[i].getAttribute("xml:id") || bl[i].getAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
+    id = xid(bl[i]);
     var o = { w: 2, h: 0, c: "#000000", t: 0, rect: false, mask: false, fit: false, noop: false, ip: false }, pr = tn(bl[i], "brushProperty");
     for (j = 0; j < pr.length; j++) {
       var n = pr[j].getAttribute("name"), v = pr[j].getAttribute("value"), u = unitPx(pr[j].getAttribute("units"));
@@ -1172,26 +1185,23 @@ function inkToSvg(txt) {
   }
   var tr = tn(doc, "trace"), pen = "", hl = {}, maxX = 0, maxY = 0, anyHl = false;
   for (i = 0; i < tr.length; i++) {
-    var pts = parseTrace(tr[i].textContent || "", channelMap);
+    var ref = tr[i].getAttribute("brushRef") || "", cref = tr[i].getAttribute("contextRef") || "", anc = tr[i].parentNode;
+    while ((!ref || !cref) && anc && anc.getAttribute) { ref = ref || anc.getAttribute("brushRef") || ""; cref = cref || anc.getAttribute("contextRef") || ""; anc = anc.parentNode; }
+    var F = fm[cref.replace("#", "")] || fdef, pts = parseTrace(tr[i].textContent || "", F);
     if (!pts.length) continue;
-    var ref = tr[i].getAttribute("brushRef") || "";
-    var ancestor = tr[i].parentNode;
-    while (!ref && ancestor && ancestor.getAttribute) { ref = ancestor.getAttribute("brushRef") || ""; ancestor = ancestor.parentNode; }
     var br = brushes[ref.replace("#", "")] || DEF;
     if (br.noop) continue;
-    /* Highlighter = mask pen or any transparency. A rectangle tip alone is NOT enough (some opaque pens use one).
-       A mask-pen stroke that declares no transparency is drawn at 40% so it never covers the text beneath. */
     var isHl = br.mask || br.t > 0, px = [], prs = [], k, x, y, d;
     for (j = 0; j < pts.length; j++) {
-      x = pts[j][0] * scaleX; y = pts[j][1] * scaleY;
+      x = pts[j][0] * F.sx; y = pts[j][1] * F.sy;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
       px.push([x, y]); prs.push(pts[j][2]);
     }
     var op = 1 - Math.min(256, Math.max(0, br.t)) / 256;
     if (br.mask && br.t === 0) op = 0.4;
-    if (!isHl && !br.ip && prs[0] !== null && px.length > 1) {          // pressure-sensitive pen: variable width outline
-      pen += '<path d="' + pressurePath(px, prs, Math.max(1, br.w), fmax) + '" fill="' + br.c + '" fill-opacity="' + op.toFixed(2) + '" stroke="none"/>';
+    if (!isHl && !br.ip && prs[0] !== null && px.length > 1) {
+      pen += '<path d="' + pressurePath(px, prs, Math.max(1, br.w), F.fmax) + '" fill="' + br.c + '" fill-opacity="' + op.toFixed(2) + '" stroke="none"/>';
       continue;
     }
     d = "M" + px[0][0].toFixed(1) + " " + px[0][1].toFixed(1);
@@ -1200,8 +1210,7 @@ function inkToSvg(txt) {
     else {
       for (k = 1; k < px.length - 1; k++) {
         var ax = px[k][0] - px[k - 1][0], ay = px[k][1] - px[k - 1][1], bx = px[k + 1][0] - px[k][0], by = px[k + 1][1] - px[k][1];
-        var la = Math.sqrt(ax * ax + ay * ay), lb = Math.sqrt(bx * bx + by * by);
-        var cs = la && lb ? (ax * bx + ay * by) / (la * lb) : 1;
+        var la = Math.sqrt(ax * ax + ay * ay), lb = Math.sqrt(bx * bx + by * by), cs = la && lb ? (ax * bx + ay * by) / (la * lb) : 1;
         if (!br.fit || cs < 0.85 || la > 10 || lb > 10) d += "L" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1);
         else d += "Q" + px[k][0].toFixed(1) + " " + px[k][1].toFixed(1) + " " + ((px[k][0] + px[k + 1][0]) / 2).toFixed(1) + " " + ((px[k][1] + px[k + 1][1]) / 2).toFixed(1);
       }
@@ -1213,8 +1222,7 @@ function inkToSvg(txt) {
       anyHl = true;
       hl[gk] = (hl[gk] || "") + '<path d="' + d + '" stroke-width="' + Math.max(2, br.w, br.h).toFixed(1) + '"/>';
     } else {
-      pen += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w).toFixed(1) + '" stroke-opacity="' + op.toFixed(2) +
-             '" stroke-linecap="' + cap + '" stroke-linejoin="' + jn + '"/>';
+      pen += '<path d="' + d + '" stroke="' + br.c + '" stroke-width="' + Math.max(1, br.w).toFixed(1) + '" stroke-opacity="' + op.toFixed(2) + '" stroke-linecap="' + cap + '" stroke-linejoin="' + jn + '"/>';
     }
   }
   if (!pen && !anyHl) return "";
@@ -1227,16 +1235,32 @@ function inkToSvg(txt) {
     '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none"><g style="mix-blend-mode:multiply">' + hs + "</g>" + pen + "</svg>";
 }
 function tn(d, n) { var a = d.getElementsByTagNameNS("*", n); return a.length ? a : d.getElementsByTagName("inkml:" + n); }
+function inkRx(t) {
+  var re = /<(?:\w+:)?trace\b[^>]*>([^<]*)</ig, m, pen = "", mx = 0, my = 0, pts, j, x, y, d, sc = 0.0377953;
+  while ((m = re.exec(t))) {
+    pts = parseTrace(m[1], { x: 0, y: 1, f: -1 });
+    if (!pts.length) continue;
+    d = "";
+    for (j = 0; j < pts.length; j++) {
+      x = pts[j][0] * sc; y = pts[j][1] * sc; if (x > mx) mx = x; if (y > my) my = y;
+      d += (j ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    }
+    if (pts.length === 1) d += "l0 0";
+    pen += '<path d="' + d + '" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  return pen ? '<svg class="ink" xmlns="http://www.w3.org/2000/svg" width="' + Math.ceil(mx + 30) + '" height="' + Math.ceil(my + 30) + '" style="position:absolute;left:0;top:0;pointer-events:none" fill="none">' + pen + "</svg>" : "";
+}
 function inkAll(t) {
   if (!t) return "";
   var a = t.split("\n<!--INKSEP-->\n"), o = "", i;
-  for (i = 0; i < a.length; i++) { try { o += inkToSvg(a[i]); } catch (e) {} }
+  var r;
+  for (i = 0; i < a.length; i++) { r = ""; try { r = inkToSvg(a[i]); } catch (e) {} if (!r) { try { r = inkRx(a[i]); } catch (e2) {} } o += r; }
   return o;
 }
 function fetchPage(it, cb) {
   var base = GRAPH + "pages/" + it.id + "/content";
   xhr(base + "?includeInkML=true", "text", function (err, body, x) {
-    if (err !== null && err !== 0) return xhr(base, "text", function (e2, html) { cb(e2, e2 === null ? { h: html, i: "", nf: 1 } : null); });
+    if (err !== null && err !== 0) return xhr(base, "text", function (e2, html) { cb(e2, e2 === null ? { h: html, i: "", nf: 1, g: "ink request failed, HTTP " + err } : null); });
     if (err !== null) return cb(err);
     cb(null, splitMultipart(body, x.getResponseHeader("Content-Type")));
   });
@@ -1256,6 +1280,10 @@ function openPage(it) {
     var sh = box.firstChild;
     if (s && s.w) { sh.style.width = s.w + "px"; sh.style.height = s.h + "px"; sized = true; }
     loadImages(box);
+    var nk = box.querySelectorAll("svg.ink path").length;
+    if (window.resetZoom) resetZoom();
+    window.inkInfo = "Ink download: " + (d.g || "cached from an older version, reopen after Sync") + " | ink data " + (d.i ? d.i.length : 0) + " chars | strokes drawn " + nk;
+    if (window.toast) { if (nk) toast("\u270D " + nk + " handwriting strokes loaded"); else if (d.i) toast("Handwriting data found but it could not be drawn"); }
     box.scrollTop = 0; box.scrollLeft = 0;
     if (!sized) { padPage(false); padSoon(); }
   }
@@ -1427,23 +1455,63 @@ applyTheme();
 openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
 </script>
 <script>
-/* ---------- Laser pointer: drag to point; the trail stays while you use it and fades after 4 s of rest ---------- */
+/* ---------- Board: pinch / wheel zoom, and a laser that lives on the sheet (moves and zooms with it) ---------- */
 (function () {
-  var cv = $("lz"), cx = cv.getContext("2d"), btn = $("laser"), dock = $("dock");
-  var on = false, strokes = [], cur = null, hover = null, last = 0, raf = 0, W = 0, H = 0, tt = 0, REST = 4000, FADE = 900;
+  var cv = $("lz"), cx = cv.getContext("2d"), btn = $("laser"), dock = $("dock"), pg = $("page"), zb = $("zm");
+  var Z = 1, on = false, strokes = [], cur = null, hover = null, last = 0, raf = 0, W = 0, H = 0, D = 0, tt = 0, REST = 4000, FADE = 900, ptrs = {}, np = 0, pin = null, tp = null;
   dock.appendChild($("pa")); dock.appendChild($("rl"));
-  function size() {
-    var d = Math.min(2, window.devicePixelRatio || 1);
-    W = window.innerWidth; H = window.innerHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+  function sheet() { return pg.querySelector(".sheet"); }
+  function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+  window.applyZoom = function () {
+    var sh = sheet(); if (!sh) return;
+    zb.textContent = Math.round(Z * 100) + "%";
+    if (Z === 1) { sh.style.transform = ""; sh.style.margin = ""; return; }
+    var w = sh.offsetWidth, h = sh.offsetHeight, vw = pg.clientWidth - 36;
+    sh.style.transformOrigin = "0 0"; sh.style.transform = "scale(" + Z + ")";
+    sh.style.marginLeft = Math.max(0, (vw - w * Z) / 2) + "px"; sh.style.marginRight = ((Z - 1) * w) + "px"; sh.style.marginBottom = (70 + (Z - 1) * h) + "px";
+  };
+  window.resetZoom = function () { Z = 1; applyZoom(); };
+  function setZoom(z, fx, fy) {
+    var sh = sheet(); if (!sh) return;
+    z = Math.max(.4, Math.min(6, z)); if (z === Z) return;
+    var r = sh.getBoundingClientRect(), sx = (fx - r.left) / Z, sy = (fy - r.top) / Z;
+    Z = z; applyZoom(); r = sh.getBoundingClientRect();
+    pg.scrollLeft += r.left + sx * Z - fx; pg.scrollTop += r.top + sy * Z - fy; wake();
   }
-  function toast(t) { var e = $("toast"); e.textContent = t; e.className = "on"; clearTimeout(tt); tt = setTimeout(function () { e.className = ""; }, 2800); }
-  function touch() { last = performance.now(); if (!raf) raf = requestAnimationFrame(frame); }
+  zb.onclick = function () { var r = pg.getBoundingClientRect(); setZoom(1, r.left + r.width / 2, r.top + r.height / 2); };
+  /* two-finger pinch on the page (laser off) */
+  function two(e) { var a = e.touches[0], b = e.touches[1]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; }
+  pg.addEventListener("touchstart", function (e) { if (e.touches.length === 2 && sheet()) { tp = two(e); tp.z = Z; if (e.cancelable) e.preventDefault(); } else tp = null; }, { passive: false });
+  pg.addEventListener("touchmove", function (e) {
+    if (!tp || e.touches.length !== 2) return;
+    var t = two(e); if (e.cancelable) e.preventDefault();
+    pg.scrollLeft -= t.x - tp.x; pg.scrollTop -= t.y - tp.y; tp.x = t.x; tp.y = t.y;
+    setZoom(tp.z * t.d / tp.d, t.x, t.y);
+  }, { passive: false });
+  pg.addEventListener("touchend", function (e) { if (e.touches.length < 2) tp = null; }, false);
+  pg.addEventListener("wheel", function (e) { if (!e.ctrlKey) return; e.preventDefault(); setZoom(Z * Math.exp(-e.deltaY * .01), e.clientX, e.clientY); }, { passive: false });
+  /* laser */
+  window.toast = function (t, ms) { var e = $("toast"); e.textContent = t; e.className = "on"; clearTimeout(tt); tt = setTimeout(function () { e.className = ""; }, ms || 2800); };
+  $("inf").onclick = function () { toast(window.inkInfo || "Open a page first.", 9000); };
+  function base() {
+    var sh = sheet(), r, c;
+    if (sh) { r = sh.getBoundingClientRect(); return { x: r.left, y: r.top, z: Z }; }
+    c = pg.getBoundingClientRect(); return { x: c.left + pg.clientLeft - pg.scrollLeft, y: c.top + pg.clientTop - pg.scrollTop, z: 1 };
+  }
+  function pt(e) { var b = base(); return { x: (e.clientX - b.x) / b.z, y: (e.clientY - b.y) / b.z }; }
+  function place() {
+    var r = pg.getBoundingClientRect(), w = pg.clientWidth, h = pg.clientHeight, d = Math.min(2, window.devicePixelRatio || 1), b, cr;
+    cv.style.left = (r.left + pg.clientLeft) + "px"; cv.style.top = (r.top + pg.clientTop) + "px"; cv.style.width = w + "px"; cv.style.height = h + "px";
+    if (w !== W || h !== H || d !== D) { W = w; H = h; D = d; cv.width = w * d; cv.height = h * d; }
+    cx.setTransform(D, 0, 0, D, 0, 0); cx.clearRect(0, 0, W, H);
+    b = base(); cr = cv.getBoundingClientRect(); cx.translate(b.x - cr.left, b.y - cr.top); cx.scale(b.z, b.z);
+    return 1 / b.z;
+  }
   window.setLaser = function (v) {
     if (v === on) return;
     on = window.laserOn = v; btn.className = v ? "on" : ""; cv.className = v ? "" : "hidden";
-    strokes = []; cur = null; hover = null;
-    if (v) { size(); $("pp").className = "hidden"; toast("Laser on \u2014 drag to point. It fades after 4 s of rest."); }
-    else cx.clearRect(0, 0, W, H);
+    strokes = []; cur = null; hover = null; ptrs = {}; np = 0; pin = null;
+    if (v) { $("pp").className = "hidden"; place(); toast("Laser on \u2014 draw on the page. Pinch with two fingers to zoom. Fades after 4 s of rest."); }
   };
   function trace(p) {
     var i, m;
@@ -1452,50 +1520,65 @@ openDb(function () { cget("imps", function (c) { imps = c || []; init(); }); });
     for (i = 1; i < p.length - 1; i++) { m = { x: (p[i].x + p[i + 1].x) / 2, y: (p[i].y + p[i + 1].y) / 2 }; cx.quadraticCurveTo(p[i].x, p[i].y, m.x, m.y); }
     cx.lineTo(p[i].x, p[i].y);
   }
-  function glow(p, t, a) {
-    var r = 15 + Math.sin(t / 150) * 2, g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 2);
-    g.addColorStop(0, "rgba(255,255,255," + a + ")"); g.addColorStop(.28, "rgba(255,42,77," + (.95 * a) + ")"); g.addColorStop(1, "rgba(255,42,77,0)");
+  function glow(p, t, k) {
+    var r = (15 + Math.sin(t / 150) * 2) * k, g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 2);
+    g.addColorStop(0, "#fff"); g.addColorStop(.28, "rgba(255,42,77,.95)"); g.addColorStop(1, "rgba(255,42,77,0)");
     cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, p.y, r * 2, 0, 7); cx.fill();
   }
   function frame(t) {
     raf = 0; if (!on) return;
-    cx.clearRect(0, 0, W, H);
+    var k = place(), idle, a = 1, i, e;
     if (cur) last = t;
-    var idle = t - last, a = 1, i, s, e;
+    idle = t - last;
     if (idle > REST) { e = Math.min(1, (idle - REST) / FADE); a = 1 - e * e * (3 - 2 * e); if (e >= 1) strokes = []; }
     cx.lineCap = cx.lineJoin = "round";
     for (i = 0; i < strokes.length; i++) {
-      s = strokes[i]; cx.globalAlpha = a;
-      trace(s); cx.shadowColor = "#ff1e46"; cx.shadowBlur = 24; cx.strokeStyle = "rgba(255,30,70,.5)"; cx.lineWidth = 11; cx.stroke();
-      cx.shadowBlur = 10; cx.strokeStyle = "#ff2a4d"; cx.lineWidth = 6; cx.stroke();
-      cx.shadowBlur = 0; cx.strokeStyle = "#ffe3e8"; cx.lineWidth = 2.4; cx.stroke();
+      cx.globalAlpha = a; trace(strokes[i]);
+      cx.shadowColor = "#ff1e46"; cx.shadowBlur = 24; cx.strokeStyle = "rgba(255,30,70,.5)"; cx.lineWidth = 11 * k; cx.stroke();
+      cx.shadowBlur = 10; cx.strokeStyle = "#ff2a4d"; cx.lineWidth = 6 * k; cx.stroke();
+      cx.shadowBlur = 0; cx.strokeStyle = "#ffe3e8"; cx.lineWidth = 2.4 * k; cx.stroke();
     }
     cx.globalAlpha = 1; cx.shadowBlur = 0;
-    if (hover) glow(hover, t, 1);
+    if (hover) glow(hover, t, k);
     if (strokes.length || hover || cur) raf = requestAnimationFrame(frame);
   }
-  function pt(e) { return { x: e.clientX, y: e.clientY }; }
+  function mid() { var q, x = 0, y = 0, n = 0, f = []; for (q in ptrs) { x += ptrs[q].x; y += ptrs[q].y; n++; f.push(ptrs[q]); } return { x: x / n, y: y / n, d: n > 1 ? (Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) || 1) : 1 }; }
   cv.addEventListener("pointerdown", function (e) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    ptrs[e.pointerId] = { x: e.clientX, y: e.clientY }; np++;
+    if (np >= 2) { cur = null; hover = null; var m = mid(); pin = { x: m.x, y: m.y, d: m.d, z: Z }; return; }
     cur = [pt(e)]; strokes.push(cur); hover = pt(e); touch();
   });
+  function touch() { last = performance.now(); wake(); }
   cv.addEventListener("pointermove", function (e) {
+    if (ptrs[e.pointerId]) { ptrs[e.pointerId].x = e.clientX; ptrs[e.pointerId].y = e.clientY; }
+    if (pin && np >= 2) {
+      var m = mid(); pg.scrollLeft -= m.x - pin.x; pg.scrollTop -= m.y - pin.y; pin.x = m.x; pin.y = m.y;
+      setZoom(pin.z * m.d / pin.d, m.x, m.y); wake(); return;
+    }
     var p = pt(e), q;
     hover = p;
-    if (cur) { q = cur[cur.length - 1]; if (Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 1.5) cur.push(p); }
-    touch();
-    if (!cur) last = Math.min(last, performance.now());   // hovering alone never keeps a trail alive
+    if (cur) { q = cur[cur.length - 1]; if (Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 1.5 / Z) cur.push(p); touch(); } else wake();
   });
-  function end(e) { cur = null; if (e.pointerType !== "mouse") hover = null; last = performance.now(); touch(); }
+  function end(e) {
+    if (ptrs[e.pointerId]) { delete ptrs[e.pointerId]; np--; }
+    if (np < 2) pin = null;
+    if (!np) { cur = null; if (e.pointerType !== "mouse") hover = null; last = performance.now(); wake(); }
+  }
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
   cv.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse" && !cur) hover = null; });
-  cv.addEventListener("wheel", function (e) { e.preventDefault(); $("page").scrollBy(e.deltaX, e.deltaY); }, { passive: false });
+  cv.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    if (e.ctrlKey) setZoom(Z * Math.exp(-e.deltaY * .01), e.clientX, e.clientY); else { pg.scrollBy(e.deltaX, e.deltaY); wake(); }
+  }, { passive: false });
+  pg.addEventListener("scroll", wake, false);
   btn.onclick = function () { setLaser(!on); };
-  window.addEventListener("resize", function () { if (on) size(); });
   document.addEventListener("keydown", function (e) {
-    if (isField(e.target) || e.ctrlKey || e.metaKey || e.altKey || $("page").className.indexOf("hidden") >= 0) return;
+    if (isField(e.target) || e.ctrlKey || e.metaKey || e.altKey || pg.className.indexOf("hidden") >= 0) return;
     if (e.key === "l" || e.key === "L") setLaser(!on); else if (e.key === "Escape" && on) setLaser(false);
+    else if (e.key === "+" || e.key === "=") { var r = pg.getBoundingClientRect(); setZoom(Z * 1.2, r.left + r.width / 2, r.top + r.height / 2); }
+    else if (e.key === "-") { var r2 = pg.getBoundingClientRect(); setZoom(Z / 1.2, r2.left + r2.width / 2, r2.top + r2.height / 2); }
   });
   if (document.fonts && document.fonts.load) ["11pt Carlito", "bold 11pt Carlito", "11pt Caladea", "11pt Arimo", "11pt Tinos", "11pt Cousine"].forEach(function (f) { document.fonts.load(f).catch(function () {}); });
 })();

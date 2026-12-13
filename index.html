@@ -552,7 +552,7 @@ function bgPages(gen) {
   var d = 0, t = todo.length;
   prog("Downloading pages...", 0);
   pool(todo, 1, function (p, next) {
-    var key = "P3:" + p.id + ":" + p.date;
+    var key = "P4:" + p.id + ":" + p.date;
     function imgs(r) {
       prefetchImgs(r.h, function () {
         d++; if (d % 3 === 0 || d === t) prog("Downloading pages " + d + "/" + t, d / t * 100);
@@ -1281,7 +1281,7 @@ function openPage(it) {
   urls = [];
   var my = navId, box = $("page");
   box.innerHTML = '<div class="msg">Loading page...</div>';
-  var key = "P3:" + it.id + ":" + it.date;
+  var key = "P4:" + it.id + ":" + it.date;
   curKey = key; sized = false;
   function paint(d, s) {
     if (my !== navId) return;
@@ -1291,7 +1291,7 @@ function openPage(it) {
     loadImages(box);
     var nk = box.querySelectorAll("svg.ink path").length;
     if (window.resetZoom) resetZoom();
-    window.inkInfo = "Ink download: " + (d.g || "cached from an older version, reopen after Sync") + " | ink data " + (d.i ? d.i.length : 0) + " chars | strokes drawn " + nk;
+    window.inkInfo = "Ink download: " + (d.g || "saved copy (no download details recorded)") + " | ink data " + (d.i ? d.i.length : 0) + " chars | strokes drawn " + nk;
     if (window.toast) { if (nk) toast("\u270D " + nk + " handwriting strokes loaded"); else if (d.i) toast("Handwriting data found but it could not be drawn"); }
     box.scrollTop = 0; box.scrollLeft = 0;
     if (!sized) { padPage(false); padSoon(); }
